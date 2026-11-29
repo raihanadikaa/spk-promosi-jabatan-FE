@@ -223,15 +223,16 @@ export function playIntro(overlay, { onDone } = {}) {
         anims.push(tag.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px)' }], opts(0, 280, 'ease-in')));
         anims.push(bg.animate([{ opacity: 1 }, { opacity: 0 }], opts(FLY_MS * 0.15, FLY_MS * 0.85, 'cubic-bezier(0.45, 0, 0.55, 1)')));
 
-        // Serah terima tanpa celah: yang asli muncul dulu DI BAWAH logo terbang (tidak terlihat karena tertutup),
-        // baru setelah mendarat tepat di pikselnya, logo terbang memudar → tidak ada redup, kedip, atau "pop".
-        landing.push(toLogo.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FLY_MS - 260, duration: 260, fill: 'backwards' }));
+        // Serah terima satu logo: yang asli baru muncul saat logo terbang HAMPIR mendarat (sudah kecil & di posisinya),
+        // persis menimpa pikselnya, lalu logo terbang memudar → terbaca sebagai satu logo yang mengecil & diam,
+        // bukan dua logo berbeda. Reveal dibuat singkat supaya tidak sempat terlihat ganda saat masih di perjalanan.
+        landing.push(toLogo.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FLY_MS - 120, duration: 120, fill: 'backwards' }));
         if (toWord) {
-            landing.push(toWord.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FLY_MS * 0.6, duration: FLY_MS * 0.3, fill: 'backwards' }));
-            anims.push(word.animate([{ opacity: 1 }, { opacity: 0 }], opts(FLY_MS * 0.75, FLY_MS * 0.25, 'ease-in')));
+            landing.push(toWord.animate([{ opacity: 0 }, { opacity: 1 }], { delay: FLY_MS - 150, duration: 150, fill: 'backwards' }));
+            anims.push(word.animate([{ opacity: 1 }, { opacity: 0 }], opts(FLY_MS - 190, 170, 'ease-in')));
         }
         plane.onfinish = () => {
-            const handoff = logo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
+            const handoff = logo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' });
             handoff.onfinish = () => { landing.length = 0; finish(); };
         };
     }, exitAt);

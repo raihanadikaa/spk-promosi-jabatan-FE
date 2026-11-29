@@ -218,15 +218,15 @@
     /* Panel kiri halaman login: lingkaran latar melayang pelan, bar bobot terisi bergiliran, kriteria muncul satu-satu. */
     /* Geser sedikit lalu kembali, pelan & lembut (easing gelombang sinus); tiap lingkaran punya tempo sendiri. */
     .tr-float-a {
-        animation: tr-float-a 9s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+        animation: tr-float-a 6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
     }
 
     .tr-float-b {
-        animation: tr-float-b 11s cubic-bezier(0.37, 0, 0.63, 1) -3s infinite alternate;
+        animation: tr-float-b 7s cubic-bezier(0.37, 0, 0.63, 1) -2s infinite alternate;
     }
 
     .tr-float-c {
-        animation: tr-float-c 13s cubic-bezier(0.37, 0, 0.63, 1) -6s infinite alternate;
+        animation: tr-float-c 5s cubic-bezier(0.37, 0, 0.63, 1) -2.5s infinite alternate;
     }
 
     .tr-seg {
@@ -382,18 +382,18 @@ html.tr-navigating::after {
 }
 
 @keyframes tr-float-a {
-    from { transform: translate(0, 0) scale(1); }
-    to { transform: translate(-6px, 5px) scale(1.01); }
+    from { transform: translate(0, 0) scale(0.96); }
+    to { transform: translate(-6px, 5px) scale(1.07); }
 }
 
 @keyframes tr-float-b {
-    from { transform: translate(0, 0) scale(1); }
-    to { transform: translate(8px, -6px) scale(1.02); }
+    from { transform: translate(0, 0) scale(0.94); }
+    to { transform: translate(8px, -6px) scale(1.1); }
 }
 
 @keyframes tr-float-c {
-    from { transform: translate(0, 0) scale(1); opacity: 0.75; }
-    to { transform: translate(-10px, -7px) scale(1.03); opacity: 1; }
+    from { transform: translate(0, 0) scale(0.9); opacity: 0.55; }
+    to { transform: translate(-10px, -7px) scale(1.14); opacity: 1; }
 }
 
 @keyframes tr-seg {
@@ -731,6 +731,13 @@ html.tr-intro-on #tr-intro .tr-i-tag {
 html.tr-intro-on #tr-intro .tr-i-stairs {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
+}
+
+/* Logo & nama di halaman login disembunyikan selama intro berjalan; baru dimunculkan
+   oleh skrip saat logo terbang mendarat tepat di posisinya (mencegah tampak dua logo). */
+html.tr-intro-on [data-intro-logo],
+html.tr-intro-on [data-intro-word] {
+    opacity: 0;
 }
 
 @keyframes tr-intro-failsafe {
