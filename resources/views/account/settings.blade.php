@@ -37,7 +37,7 @@
         </div>
 
         {{-- ================= PROFIL ================= --}}
-        <div x-show="tab === 'profil'" @if ($tab !== 'profil') x-cloak @endif x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="opacity-0 translate-y-2" class="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <div x-show="tab === 'profil'" @if ($tab !== 'profil') x-cloak @endif x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="opacity-0 translate-y-2" class="grid gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
             <x-panel title="Foto profil" description="Tampil di menu akun, sidebar, dan daftar pengguna.">
                 <div x-data="{ avatarPick: null, current: @js($currentAvatar) }">
                 <div x-data="photoEditor" class="flex flex-col items-center text-center">
@@ -245,7 +245,7 @@
         </div>
 
         {{-- ================= KEAMANAN ================= --}}
-        <div x-show="tab === 'keamanan'" @if ($tab !== 'keamanan') x-cloak @endif x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="opacity-0 translate-y-2" class="grid gap-6 xl:grid-cols-2">
+        <div x-show="tab === 'keamanan'" @if ($tab !== 'keamanan') x-cloak @endif x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="opacity-0 translate-y-2" class="grid gap-6 lg:grid-cols-2">
             <x-panel title="{{ __('Ganti password') }}" description="Minimal 8 karakter berisi huruf dan angka. Sesi di perangkat lain akan dikeluarkan.">
                 <form method="POST" action="{{ route('account.password.update') }}" class="space-y-5" novalidate>
                     @csrf @method('PUT')
