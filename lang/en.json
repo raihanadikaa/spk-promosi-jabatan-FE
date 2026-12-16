@@ -444,5 +444,9 @@
     "Ranking belum sesuai data terbaru. Tunggu HRD menghitung ulang sebelum memutuskan.": "The ranking does not reflect the latest data. Wait for HR to recalculate before deciding.",
     "Ranking periode ini belum pernah dihitung.": "The ranking for this period has never been calculated.",
     "Jumlah kandidat yang direkomendasikan diubah menjadi :count setelah perhitungan terakhir.": "The number of recommended candidates was changed to :count after the last calculation.",
-    "Tidak ada penilaian terkirim yang tersisa, jadi ranking lama yang belum diputuskan dikosongkan.": "No submitted assessments remain, so the old undecided ranking was cleared."
+    "Tidak ada penilaian terkirim yang tersisa, jadi ranking lama yang belum diputuskan dikosongkan.": "No submitted assessments remain, so the old undecided ranking was cleared.",
+    "Promosi disetujui": "Promotion approved",
+    "Promosi ditolak": "Promotion rejected",
+    ":director menyetujui promosi :employee.": ":director approved the promotion of :employee.",
+    ":director menolak promosi :employee: :note": ":director rejected the promotion of :employee: :note"
 }
