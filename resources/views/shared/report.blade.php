@@ -73,7 +73,7 @@
         </table>
 
         <h2 class="mt-7 text-md font-bold">Hasil ranking</h2>
-        <p class="mt-1 text-sm text-ink-muted">Kolom kriteria berisi nilai ternormalisasi (r). Skor akhir V = Σ bobot × r. {{ \App\Queries\PromotionData::RECOMMENDED_COUNT }} peringkat teratas direkomendasikan.</p>
+        <p class="mt-1 text-sm text-ink-muted">Kolom kriteria berisi nilai ternormalisasi (r). Skor akhir V = Σ bobot × r. {{ \App\Queries\PromotionData::recommendedCount() }} peringkat teratas direkomendasikan.</p>
         @if (empty($rows))
             <p class="mt-4 rounded-ctl border border-line bg-canvas px-4 py-6 text-center text-ink-muted">{{ $scope === 'rekomendasi' && $total > 0 ? 'Belum ada kandidat yang direkomendasikan.' : 'Ranking periode ini belum dihitung.' }}</p>
         @else

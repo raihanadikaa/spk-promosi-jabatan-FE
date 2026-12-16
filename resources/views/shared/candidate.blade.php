@@ -94,7 +94,7 @@
         <div class="min-w-0 space-y-6">
             <x-panel title="Status rekomendasi">
                 @if (! $row['recommended'])
-                    <p class="text-ink-muted">Tidak masuk {{ \App\Queries\PromotionData::RECOMMENDED_COUNT }} besar, sehingga tidak diajukan untuk promosi periode ini.</p>
+                    <p class="text-ink-muted">Tidak masuk {{ \App\Queries\PromotionData::recommendedCount() }} besar, sehingga tidak diajukan untuk promosi periode ini.</p>
                 @elseif ($row['approval_status'] === 'revision')
                     <x-status value="revision" />
                     <p class="mt-3 text-ink">{{ $row['approval_note'] }}</p>

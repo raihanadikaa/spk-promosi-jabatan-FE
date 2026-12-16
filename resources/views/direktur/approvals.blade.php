@@ -27,7 +27,7 @@
     <x-panel flush>
         @if ($rows->isEmpty())
             <x-empty-state icon="trophy" title="Belum ada kandidat"
-                           body="Kandidat muncul setelah HRD menghitung ranking. {{ \App\Queries\PromotionData::RECOMMENDED_COUNT }} peringkat teratas otomatis direkomendasikan." />
+                           body="Kandidat muncul setelah HRD menghitung ranking. {{ \App\Queries\PromotionData::recommendedCount() }} peringkat teratas otomatis direkomendasikan." />
         @else
             {{-- HP: kartu, supaya status dan tombol tinjau langsung terlihat. --}}
             <ul class="divide-y divide-line sm:hidden">

@@ -7,7 +7,7 @@
 <x-app-layout :title="$isTeam ? 'Ranking tim' : 'Ranking ' . $period['name']"
               :subtitle="$isTeam
                   ? 'Posisi bawahan Anda di ranking seluruh karyawan. Angka peringkat sama dengan yang dilihat HRD dan direktur.'
-                  : 'Diurutkan dari skor akhir SAW. ' . \App\Queries\PromotionData::RECOMMENDED_COUNT . ' teratas direkomendasikan untuk promosi.'">
+                  : 'Diurutkan dari skor akhir SAW. ' . \App\Queries\PromotionData::recommendedCount() . ' teratas direkomendasikan untuk promosi.'">
     @if ($exportRoute && $hasAny)
         <x-slot:actions>
             <x-btn variant="secondary" icon="download" :href="route($exportRoute)">Unduh CSV</x-btn>
