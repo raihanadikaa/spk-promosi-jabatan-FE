@@ -83,7 +83,7 @@
                                     <td class="max-w-sm text-sm text-ink-muted">{{ $c['help'] }}</td>
                                     <td>
                                         <label for="type-{{ $c['code'] }}" class="sr-only">Jenis {{ $c['name'] }}</label>
-                                        <select id="type-{{ $c['code'] }}" name="criteria[{{ $c['code'] }}][type]" x-model="rows[{{ $i }}].type" class="field-input w-auto py-1.5 pr-9 text-sm disabled:bg-canvas">
+                                        <select id="type-{{ $c['code'] }}" name="criteria[{{ $c['code'] }}][type]" x-model="rows[{{ $i }}].type" class="field-input w-auto py-1.5 pr-9 text-sm disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted">
                                             <option value="benefit">Benefit (makin besar makin baik)</option>
                                             <option value="cost">Cost (makin kecil makin baik)</option>
                                         </select>
@@ -92,7 +92,7 @@
                                         <label for="w-{{ $c['code'] }}" class="sr-only">Bobot {{ $c['name'] }} dalam persen</label>
                                         <div class="relative ml-auto w-28">
                                             <input id="w-{{ $c['code'] }}" type="number" name="criteria[{{ $c['code'] }}][weight]" min="0" max="100" step="1" required
-                                                   x-model.number="rows[{{ $i }}].weight" class="field-input num pr-8 text-right disabled:bg-canvas">
+                                                   x-model.number="rows[{{ $i }}].weight" class="field-input num pr-8 text-right disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted">
                                             <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted">%</span>
                                         </div>
                                         @error("criteria.{$c['code']}.weight")<p class="field-error text-right">{{ $message }}</p>@enderror
