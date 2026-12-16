@@ -37,6 +37,15 @@
                            body="Ranking muncul setelah penilaian dikirim dan HRD menghitung skor periode ini." />
         </x-panel>
     @else
+        @if ($stats)
+            {{-- FR-RNK-06: statistik ringkas seluruh kandidat periode ini. --}}
+            <x-stat-strip class="mb-6" :items="[
+                ['label' => __('Kandidat diranking'), 'value' => Format::number($stats['count']), 'hint' => __('karyawan')],
+                ['label' => __('Ambang rekomendasi'), 'value' => Format::score($stats['threshold']),
+                 'hint' => $stats['threshold'] !== null ? __('skor terendah yang direkomendasikan') : __('belum ada yang direkomendasikan')],
+                ['label' => __('Rata-rata skor'), 'value' => Format::score($stats['average'])],
+            ]" />
+        @endif
         <x-filter-bar placeholder="Cari nama atau NIK" :search="$filters['q']" :total="$ranking->total()" :hidden="$periodQuery"
                       :filters="array_values(array_filter([
                           $isTeam ? null : ['name' => 'department', 'label' => 'Departemen', 'options' => $departments, 'value' => $filters['department_id']],
