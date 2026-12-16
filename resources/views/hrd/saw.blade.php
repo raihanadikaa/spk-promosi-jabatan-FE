@@ -104,7 +104,7 @@
                                             </td>
                                         @endforeach
                                         <td class="num text-right font-bold" x-show="step === 3" x-cloak>{{ Format::score($row['score']) }}</td>
-                                        <td class="text-right" x-show="step === 3" x-cloak><x-rank :value="$row['rank']" /></td>
+                                        <td class="text-right" x-show="step === 3" x-cloak><x-rank :value="$row['rank']" :recommended="$row['recommended'] ?? null" /></td>
                                     </tr>
                                 @endforeach
                             </tbody>

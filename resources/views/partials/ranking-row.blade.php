@@ -2,7 +2,7 @@
 @php $tag = $href ?? null ? 'a' : 'div'; @endphp
 <{{ $tag }} @if ($href ?? null) href="{{ $href }}" @endif
     class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-3.5 {{ ($href ?? null) ? 'transition-colors duration-150 hover:bg-canvas/60' : '' }} md:grid-cols-[auto_minmax(0,15rem)_minmax(0,1fr)_5.5rem]">
-    <x-rank :value="$row['rank']" />
+    <x-rank :value="$row['rank']" :recommended="$row['recommended'] ?? null" />
     <div class="min-w-0">
         <p class="truncate font-semibold text-ink">{{ $row['name'] }}</p>
         <p class="truncate text-sm text-ink-muted">{{ $row['position'] }} · {{ $row['department'] }}</p>

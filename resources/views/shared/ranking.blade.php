@@ -52,7 +52,7 @@
                             @foreach ($ranking as $row)
                                 @php $delta = $row['previous_score'] !== null ? $row['score'] - $row['previous_score'] : null; @endphp
                                 <tr @class(['bg-brand-soft/40' => $row['recommended']])>
-                                    <td><x-rank :value="$row['rank']" /></td>
+                                    <td><x-rank :value="$row['rank']" :recommended="$row['recommended'] ?? null" /></td>
                                     <td>
                                         @if ($detailRoute)
                                             <a href="{{ route($detailRoute, $row['id']) }}" class="font-semibold text-ink hover:text-brand hover:underline">{{ $row['name'] }}</a>
