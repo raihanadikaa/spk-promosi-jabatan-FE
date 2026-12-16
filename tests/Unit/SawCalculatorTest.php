@@ -82,6 +82,23 @@ class SawCalculatorTest extends TestCase
         $this->assertSame([], (new SawCalculator)->calculate($this->criteria, []));
     }
 
+    public function test_skor_seri_dipecah_r_kriteria_bobot_terbesar_lalu_masa_kerja(): void
+    {
+        $criteria = [
+            ['code' => 'C1', 'weight' => 0.5, 'type' => 'benefit'],
+            ['code' => 'C2', 'weight' => 0.5, 'type' => 'benefit'],
+        ];
+        $result = (new SawCalculator)->calculate($criteria, [
+            'p' => ['C1' => 100, 'C2' => 50],  // V 0,75; r C1 = 1,0
+            'q' => ['C1' => 50, 'C2' => 100],  // V 0,75; r C1 = 0,5
+            'r' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 100
+            's' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 500
+            't' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 500 (identik dengan s)
+        ], ['p' => 10, 'q' => 10, 'r' => 100, 's' => 500, 't' => 500]);
+
+        $this->assertSame(['s' => 1, 't' => 1, 'r' => 3, 'p' => 4, 'q' => 5], array_map(fn ($r) => $r['rank'], $result));
+    }
+
     public function test_skor_seri_mendapat_peringkat_sama(): void
     {
         $result = (new SawCalculator)->calculate($this->criteria, [

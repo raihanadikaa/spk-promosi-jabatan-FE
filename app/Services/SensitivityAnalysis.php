@@ -34,14 +34,15 @@ class SensitivityAnalysis
         $weights = array_column($criteria, 'weight', 'code');
         $matrix = $this->matrix($period, array_column($criteria, 'code', 'id'));
         $top = PromotionData::recommendedCount();
+        $this->tenure = $this->tenure($period, array_keys($matrix));
 
         if (count($matrix) < 2 || array_sum($weights) !== 100) {
             return ['ready' => false, 'participants' => count($matrix), 'weights' => $weights, 'criteria' => $criteria];
         }
 
         // Skenario & titik kritis tidak bergantung pada simulasi bobot sendiri → disimpan di cache per ranking + bobot.
-        // v2: peringkat seri + jumlah rekomendasi bisa diatur → keduanya masuk kunci agar cache lama tidak terpakai.
-        $key = 'sensitivitas.v2.' . $period['id'] . '.' . md5(($period['calculated_at_raw'] ?? '') . json_encode($weights) . json_encode(array_column($criteria, 'type', 'code')) . '|top=' . $top);
+        // v3: pemecah seri FR-SAW-06 + jumlah rekomendasi bisa diatur → versi & jumlah masuk kunci agar cache lama tidak terpakai.
+        $key = 'sensitivitas.v3.' . $period['id'] . '.' . md5(($period['calculated_at_raw'] ?? '') . json_encode($weights) . json_encode(array_column($criteria, 'type', 'code')) . '|top=' . $top);
         // Normalisasi (r) tidak bergantung pada bobot, jadi cukup dihitung sekali; tiap skenario hanya menjumlah ulang w·r.
         // Dihitung hanya bila perlu (cache kosong atau ada simulasi bobot sendiri).
         $normalized = null;
@@ -118,6 +119,22 @@ class SensitivityAnalysis
      *
      * @param  array<int, string>  $codeById
      */
+    /** @var array<int, float> masa kerja (hari) per karyawan: pemecah seri kedua, sama seperti RankingService. */
+    private array $tenure = [];
+
+    /** @return array<int, float> */
+    private function tenure(array $period, array $employeeIds): array
+    {
+        $end = \App\Models\AssessmentPeriod::whereKey($period['id'])->value('end_date');
+        if (! $end || $employeeIds === []) {
+            return [];
+        }
+        $end = \Illuminate\Support\Carbon::parse($end);
+
+        return \App\Models\Employee::whereIn('id', $employeeIds)->pluck('join_date', 'id')
+            ->map(fn ($d) => (float) \Illuminate\Support\Carbon::parse($d)->diffInDays($end))->all();
+    }
+
     private function matrix(array $period, array $codeById): array
     {
         $matrix = [];
@@ -165,17 +182,20 @@ class SensitivityAnalysis
     private function run(array $weights, array $normalized): array
     {
         $fractions = array_map(fn ($w) => $w / 100, $weights);
+        $topCode = SawCalculator::topWeightCode($fractions);
         $scores = [];
+        $tiebreak = [];
         foreach ($normalized as $id => $row) {
             $sum = 0.0;
             foreach ($fractions as $code => $w) {
                 $sum += $row[$code] * $w;
             }
             $scores[$id] = round($sum, 4);
+            $tiebreak[$id] = [$row[$topCode], $this->tenure[$id] ?? 0.0];
         }
 
         $ranked = [];
-        foreach (SawCalculator::rankScores($scores) as $id => $rank) {
+        foreach (SawCalculator::rankScores($scores, $tiebreak) as $id => $rank) {
             $ranked[$id] = ['score' => $scores[$id], 'rank' => $rank];
         }
 
@@ -183,7 +203,7 @@ class SensitivityAnalysis
     }
 
     /**
-     * Kandidat yang direkomendasikan: peringkat ≤ $top (kandidat seri di batas ikut semua, sama seperti RankingService).
+     * Kandidat yang direkomendasikan: peringkat ≤ $top (kandidat yang tetap seri setelah pemecah seri ikut semua, sama seperti RankingService).
      *
      * @return array<int, int|string>
      */

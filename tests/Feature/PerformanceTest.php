@@ -108,11 +108,21 @@ class PerformanceTest extends TestCase
         $this->assertSame($approvedAt, $fresh->getRawOriginal('approved_at'));
         $this->assertNotNull($fresh->approval_note);
 
-        // Peringkat kompetisi: skor sama → peringkat sama; selain itu peringkat = posisi urut (1, 2, 2, 4, …).
+        // FR-SAW-06: skor tidak pernah naik seiring peringkat; peringkat = posisi urut, kecuali berbagi peringkat
+        // dengan baris sebelumnya (hanya boleh bila skornya sama, setelah pemecah seri pun tetap seri).
         $rows = \App\Models\RankingResult::where('period_id', $period->id)->orderBy('rank')->orderByDesc('final_score')->get(['rank', 'final_score']);
         foreach ($rows as $i => $row) {
-            $expected = $i > 0 && (float) $row->final_score === (float) $rows[$i - 1]->final_score ? $rows[$i - 1]->rank : $i + 1;
-            $this->assertSame($expected, $row->rank, "Peringkat baris ke-{$i}");
+            if ($i === 0) {
+                $this->assertSame(1, $row->rank);
+                continue;
+            }
+            $prev = $rows[$i - 1];
+            $this->assertLessThanOrEqual((float) $prev->final_score, (float) $row->final_score, "Skor baris ke-{$i}");
+            if ($row->rank === $prev->rank) {
+                $this->assertSame((float) $prev->final_score, (float) $row->final_score, "Peringkat sama tapi skor beda di baris ke-{$i}");
+            } else {
+                $this->assertSame($i + 1, $row->rank, "Peringkat baris ke-{$i}");
+            }
         }
         // Masa kerja (kriteria otomatis) tersimpan untuk tiap penilaian.
         $this->assertSame(0, Assessment::where('period_id', $period->id)->where('status', 'submitted')

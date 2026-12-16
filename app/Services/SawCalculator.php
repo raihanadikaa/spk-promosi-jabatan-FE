@@ -13,8 +13,9 @@ namespace App\Services;
  *             (1 hari dan 30 hari dianggap sama buruknya). Kolom tanpa nilai 0 tidak berubah sama sekali.
  * Skor akhir: V = Σ wj · rij, dijumlah dari r utuh lalu dibulatkan 4 desimal sekali di akhir
  * (membulatkan tiap kontribusi dulu bisa menggeser urutan kandidat yang skornya berdekatan).
- * Peringkat: skor (4 desimal) sama → peringkat sama (1, 2, 2, 4), sehingga kandidat seri di batas
- * rekomendasi tidak ditentukan oleh urutan data.
+ * Peringkat (FR-SAW-06): urut V terbesar; bila V (4 desimal) sama, diurutkan dengan r kriteria berbobot
+ * terbesar, lalu masa kerja terlama. Bila semuanya tetap sama, peringkatnya sama (1, 2, 2, 4), sehingga
+ * kandidat seri di batas rekomendasi tidak ditentukan oleh urutan data.
  */
 class SawCalculator
 {
@@ -57,27 +58,51 @@ class SawCalculator
     }
 
     /**
-     * Urutkan skor dari tertinggi dan beri peringkat kompetisi: skor sama → peringkat sama, peringkat berikutnya dilompati.
-     * Urutan tampil di antara skor seri mengikuti urutan masukan (stabil).
+     * Kriteria berbobot terbesar (bila bobot terbesar sama, yang pertama menurut urutan kriteria).
+     *
+     * @param  array<string, float>  $weights  [kode => bobot]
+     */
+    public static function topWeightCode(array $weights): ?string
+    {
+        $top = null;
+        foreach ($weights as $code => $w) {
+            if ($top === null || $w > $weights[$top]) {
+                $top = $code;
+            }
+        }
+
+        return $top;
+    }
+
+    /**
+     * Urutkan skor dari tertinggi. Skor sama diurutkan dengan nilai pemecah seri (semakin besar semakin baik,
+     * dibandingkan berurutan). Peringkat kompetisi: hanya yang skor DAN semua pemecah serinya sama yang
+     * berbagi peringkat; peringkat berikutnya dilompati. Selebihnya urutan masukan dipertahankan (stabil).
      *
      * @param  array<int|string, float>  $scores  skor yang sudah dibulatkan
+     * @param  array<int|string, array<int, float>>  $tiebreak  [alternatifId => [pemecah seri 1, pemecah seri 2, …]]
      * @return array<int|string, int> [alternatifId => peringkat], urut peringkat
      */
-    public static function rankScores(array $scores): array
+    public static function rankScores(array $scores, array $tiebreak = []): array
     {
-        arsort($scores);
+        // Pemecah seri dibulatkan 10 desimal: selisih galat floating point tidak dianggap beda.
+        $key = fn ($id) => array_merge([$scores[$id]], array_map(fn ($v) => round((float) $v, 10), $tiebreak[$id] ?? []));
+        $keys = [];
+        foreach (array_keys($scores) as $id) {
+            $keys[$id] = $key($id);
+        }
+        $ids = array_keys($scores);
+        usort($ids, fn ($a, $b) => $keys[$b] <=> $keys[$a]);
 
         $ranks = [];
-        $position = 0;
-        $rank = 0;
         $previous = null;
-        foreach ($scores as $id => $score) {
-            $position++;
-            if ($previous === null || $score < $previous) {
-                $rank = $position;
+        $rank = 0;
+        foreach ($ids as $position => $id) {
+            if ($previous === null || $keys[$id] !== $previous) {
+                $rank = $position + 1;
             }
             $ranks[$id] = $rank;
-            $previous = $score;
+            $previous = $keys[$id];
         }
 
         return $ranks;
@@ -86,9 +111,10 @@ class SawCalculator
     /**
      * @param  array<int, array{code: string, weight: float, type: string}>  $criteria  bobot dalam pecahan (0–1)
      * @param  array<int|string, array<string, float>>  $matrix  [alternatifId => [kodeKriteria => nilai mentah]]
+     * @param  array<int|string, float>  $tenure  masa kerja per alternatif (pemecah seri kedua; satuan bebas, makin besar makin lama)
      * @return array<int|string, array{normalized: array<string, float>, contributions: array<string, float>, score: float, rank: int}>
      */
-    public function calculate(array $criteria, array $matrix): array
+    public function calculate(array $criteria, array $matrix, array $tenure = []): array
     {
         if ($matrix === []) {
             return [];
@@ -96,7 +122,10 @@ class SawCalculator
 
         $rows = [];
         $scores = [];
+        $tiebreak = [];
+        $topCode = self::topWeightCode(array_column($criteria, 'weight', 'code'));
         foreach ($this->normalizeMatrix($criteria, $matrix) as $id => $r) {
+            $tiebreak[$id] = [$r[$topCode], (float) ($tenure[$id] ?? 0)];
             $normalized = [];
             $contributions = [];
             $sum = 0.0;
@@ -112,7 +141,7 @@ class SawCalculator
         }
 
         $results = [];
-        foreach (self::rankScores($scores) as $id => $rank) {
+        foreach (self::rankScores($scores, $tiebreak) as $id => $rank) {
             $results[$id] = $rows[$id] + ['score' => $scores[$id], 'rank' => $rank];
         }
 

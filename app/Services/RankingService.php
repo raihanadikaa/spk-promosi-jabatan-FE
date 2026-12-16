@@ -108,7 +108,9 @@ class RankingService
                 'type' => $types[$c->id] ?? $c->attribute_type,
             ])->all();
 
-            $results = $this->saw->calculate($input, $matrix);
+            // FR-SAW-06: masa kerja (hari, sampai akhir periode) sebagai pemecah seri kedua.
+            $tenure = $assessments->mapWithKeys(fn ($a) => [$a->employee_id => (float) $a->employee->join_date->diffInDays($period->end_date)])->all();
+            $results = $this->saw->calculate($input, $matrix, $tenure);
 
             // 3. Simpan normalisasi per detail (jejak perhitungan).
             $normalizedRows = [];
