@@ -38,6 +38,15 @@ class AccountSecurityTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_aturan_password_bawaan_wajib_huruf_dan_angka(): void
+    {
+        $rule = fn ($pw) => validator(['password' => $pw], ['password' => [\Illuminate\Validation\Rules\Password::defaults()]])->passes();
+        $this->assertFalse($rule('abcdefgh'));
+        $this->assertFalse($rule('12345678'));
+        $this->assertFalse($rule('abc123'));
+        $this->assertTrue($rule('abcd1234'));
+    }
+
     public function test_akun_yang_dinonaktifkan_langsung_dikeluarkan(): void
     {
         $hrd = $this->user('hrd@talentrank.test');

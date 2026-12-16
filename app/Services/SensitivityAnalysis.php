@@ -40,7 +40,8 @@ class SensitivityAnalysis
         }
 
         // Skenario & titik kritis tidak bergantung pada simulasi bobot sendiri → disimpan di cache per ranking + bobot.
-        $key = 'sensitivitas.' . $period['id'] . '.' . md5(($period['calculated_at_raw'] ?? '') . json_encode($weights) . json_encode(array_column($criteria, 'type', 'code')));
+        // v2: peringkat seri + jumlah rekomendasi bisa diatur → keduanya masuk kunci agar cache lama tidak terpakai.
+        $key = 'sensitivitas.v2.' . $period['id'] . '.' . md5(($period['calculated_at_raw'] ?? '') . json_encode($weights) . json_encode(array_column($criteria, 'type', 'code')) . '|top=' . $top);
         // Normalisasi (r) tidak bergantung pada bobot, jadi cukup dihitung sekali; tiap skenario hanya menjumlah ulang w·r.
         // Dihitung hanya bila perlu (cache kosong atau ada simulasi bobot sendiri).
         $normalized = null;

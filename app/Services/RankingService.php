@@ -49,6 +49,16 @@ class RankingService
                 ->get();
 
             if ($assessments->isEmpty()) {
+                // Ranking lama yang belum diputuskan tidak berlaku lagi (penilaiannya dibuka kembali / karyawannya nonaktif):
+                // dibersihkan supaya periode tidak terkunci status "ranking usang" yang tak bisa dihitung ulang.
+                $stale = RankingResult::where('period_id', $period->id)
+                    ->where(fn ($q) => $q->whereNull('approval_status')->orWhereIn('approval_status', [RankingResult::PENDING, RankingResult::REVISION]));
+                if ($period->calculated_at && (clone $stale)->exists()) {
+                    $stale->delete();
+                    $period->forceFill(['calculated_at' => now()])->save();
+
+                    return 0;
+                }
                 throw ValidationException::withMessages(['saw' => __('Belum ada penilaian yang dikirim atasan. Ranking bisa dihitung setelah minimal satu penilaian masuk.')]);
             }
 

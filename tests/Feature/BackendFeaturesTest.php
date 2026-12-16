@@ -224,7 +224,11 @@ class BackendFeaturesTest extends TestCase
         $before = Employee::count();
         $csv = fn (string $body) => \Illuminate\Http\UploadedFile::fake()->createWithContent('karyawan.csv', "nama;nik;departemen;jabatan;tanggal_bergabung;email_atasan\n" . $body);
 
-        $this->actingAs($hrd)->get('/hrd/karyawan/templat')->assertOk();
+        $template = $this->actingAs($hrd)->get('/hrd/karyawan/templat')->assertOk()->streamedContent();
+        $lines = array_map(fn ($l) => str_getcsv($l, ';'), array_filter(explode("\n", trim(str_replace("\xEF\xBB\xBF", '', $template)))));
+        $this->assertSame(\App\Services\EmployeeImportService::HEADER, $lines[0]);
+        $this->assertCount(count(\App\Services\EmployeeImportService::HEADER), $lines[1], 'Baris contoh lengkap');
+        $this->assertContains($lines[1][3], \App\Models\Position::pluck('position_name')->all(), 'Contoh jabatan berupa nama jabatan');
 
         // Satu baris salah → tidak ada yang disimpan.
         $this->actingAs($hrd)->post('/hrd/karyawan/impor', ['file' => $csv("Budi Baru;3299000001;{$dept};{$pos};2023-02-01;\nSalah Dept;3299000002;Tidak Ada;{$pos};2023-02-01;\n")])

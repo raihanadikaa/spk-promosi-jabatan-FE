@@ -658,6 +658,14 @@ class PromotionData
         if ($reopened > 0) {
             $reasons[] = __(':count penilaian dibuka kembali setelah perhitungan terakhir dan belum dikirim ulang.', ['count' => $reopened]);
         }
+        $top = self::recommendedCount();
+        $drift = (clone $undecided)
+            ->where(fn ($q) => $q->where(fn ($w) => $w->where('rank', '<=', $top)->where('is_recommended', false))
+                ->orWhere(fn ($w) => $w->where('rank', '>', $top)->where('is_recommended', true)))
+            ->exists();
+        if ($drift) {
+            $reasons[] = __('Jumlah kandidat yang direkomendasikan diubah menjadi :count setelah perhitungan terakhir.', ['count' => $top]);
+        }
         $inactive = (clone $undecided)->whereHas('employee', fn ($q) => $q->where('is_active', false))->count();
         if ($inactive > 0) {
             $reasons[] = __(':count karyawan di ranking sudah dinonaktifkan.', ['count' => $inactive]);

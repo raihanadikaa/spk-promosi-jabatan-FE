@@ -329,4 +329,56 @@ class PromotionWorkflowTest extends TestCase
         $this->assertLessThanOrEqual(5, max($recommended));
         $this->assertSame(5, RankingResult::where('period_id', $period->id)->where('rank', '<=', 5)->where('is_recommended', true)->count());
     }
+
+    public function test_matriks_saw_kode_alternatif_tetap_unik_saat_skor_seri(): void
+    {
+        $period = $this->period();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        // Dua kandidat dengan skor sama berbagi peringkat 2.
+        $second = RankingResult::where(['period_id' => $period->id, 'rank' => 2])->firstOrFail();
+        RankingResult::where(['period_id' => $period->id, 'rank' => 3])->update(['rank' => 2, 'final_score' => $second->final_score]);
+        PromotionData::flush();
+
+        $csv = $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/proses-saw/matriks')->assertOk()->streamedContent();
+        preg_match_all('/^(A\d+);/m', $csv, $m);
+        $this->assertNotEmpty($m[1]);
+        $this->assertSame(count($m[1]), count(array_unique($m[1])), 'Kode alternatif ganda: ' . implode(',', $m[1]));
+    }
+
+    public function test_jumlah_rekomendasi_diubah_membuat_ranking_usang_sampai_dihitung_ulang(): void
+    {
+        $period = $this->period();
+        $this->calculateAndDecideAll($period);
+
+        config(['app.recommended_count' => 5]);
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasErrors('period');
+
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $this->assertSame(5, RankingResult::where('period_id', $period->id)->where('rank', '<=', 5)->whereNotNull('approval_status')->count());
+        PromotionData::flush();
+        $this->assertSame([], PromotionData::staleReasons());
+    }
+
+    public function test_periode_tidak_macet_bila_semua_penilaian_dibuka_kembali(): void
+    {
+        $period = $this->period();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+
+        foreach (Assessment::where(['period_id' => $period->id, 'status' => Assessment::SUBMITTED])->get() as $a) {
+            $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/penilaian/{$a->id}/buka")->assertSessionHasNoErrors();
+        }
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+
+        // Hitung ulang tanpa penilaian tersisa: ranking lama dikosongkan, bukan galat yang membuat periode terkunci.
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        // Yang tersisa hanya keputusan direktur yang sudah final (tidak pernah dihapus).
+        $this->assertSame(0, RankingResult::where('period_id', $period->id)
+            ->where(fn ($q) => $q->whereNull('approval_status')->orWhereIn('approval_status', ['pending', 'revision']))->count());
+        PromotionData::flush();
+        $this->assertSame([], PromotionData::staleReasons());
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
+    }
 }

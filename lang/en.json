@@ -442,5 +442,7 @@
     "Bobot atau jenis kriteria diubah setelah perhitungan terakhir.": "Criteria weights or types changed after the last calculation.",
     "Ranking belum sesuai data terbaru. Hitung ulang ranking dulu sebelum menutup periode.": "The ranking does not reflect the latest data. Recalculate it before closing the period.",
     "Ranking belum sesuai data terbaru. Tunggu HRD menghitung ulang sebelum memutuskan.": "The ranking does not reflect the latest data. Wait for HR to recalculate before deciding.",
-    "Ranking periode ini belum pernah dihitung.": "The ranking for this period has never been calculated."
+    "Ranking periode ini belum pernah dihitung.": "The ranking for this period has never been calculated.",
+    "Jumlah kandidat yang direkomendasikan diubah menjadi :count setelah perhitungan terakhir.": "The number of recommended candidates was changed to :count after the last calculation.",
+    "Tidak ada penilaian terkirim yang tersisa, jadi ranking lama yang belum diputuskan dikosongkan.": "No submitted assessments remain, so the old undecided ranking was cleared."
 }
