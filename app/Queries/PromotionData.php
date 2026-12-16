@@ -427,6 +427,27 @@ class PromotionData
     }
 
     /**
+     * FR-RNK-06: statistik ringkas ranking satu periode: jumlah kandidat, ambang rekomendasi (skor terendah
+     * di antara yang direkomendasikan saat ranking dihitung), dan rata-rata skor akhir.
+     *
+     * @return array{count: int, threshold: ?float, average: ?float}
+     */
+    public static function rankingStats(array $period): array
+    {
+        return self::memo("ranking.stats.{$period['id']}", function () use ($period) {
+            $row = RankingResult::where('period_id', $period['id'])
+                ->selectRaw('COUNT(*) AS total, AVG(final_score) AS average, MIN(CASE WHEN is_recommended = 1 THEN final_score END) AS threshold')
+                ->first();
+
+            return [
+                'count' => (int) $row->total,
+                'threshold' => $row->threshold !== null ? (float) $row->threshold : null,
+                'average' => $row->average !== null ? round((float) $row->average, 4) : null,
+            ];
+        });
+    }
+
+    /**
      * Ubah hasil ranking menjadi baris lengkap: identitas, nilai mentah, normalisasi, kontribusi, keputusan,
      * dan skor periode lalu. Jumlah query tetap (tidak tergantung jumlah baris).
      *

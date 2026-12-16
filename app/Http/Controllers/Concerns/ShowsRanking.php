@@ -69,6 +69,8 @@ trait ShowsRanking
         return view('shared.ranking', [
             'ranking' => PromotionData::rankingPage($period, $filters),
             'hasAny' => PromotionData::rankingCount($period) > 0,
+            // Statistik seluruh karyawan; tidak ditampilkan di ranking tim atasan (hanya bawahannya).
+            'stats' => $scope === 'team' ? null : PromotionData::rankingStats($period),
             'filters' => $filters,
             'departments' => PromotionData::departments(),
             'period' => $period,

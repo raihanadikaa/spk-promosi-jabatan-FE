@@ -186,6 +186,23 @@ class PromotionWorkflowTest extends TestCase
         $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasErrors('period');
     }
 
+    public function test_halaman_ranking_menampilkan_statistik_ringkas(): void
+    {
+        $period = AssessmentPeriod::where('status', AssessmentPeriod::ONGOING)->firstOrFail();
+        $results = RankingResult::where('period_id', $period->id)->get();
+        $this->assertNotEmpty($results);
+        $threshold = (float) $results->where('is_recommended', true)->min('final_score');
+
+        $stats = $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/ranking')->assertOk()
+            ->assertSee('Ambang rekomendasi')->viewData('stats');
+        $this->assertSame($results->count(), $stats['count']);
+        $this->assertEqualsWithDelta($threshold, $stats['threshold'], 0.00001);
+        $this->assertEqualsWithDelta(round((float) $results->avg('final_score'), 4), $stats['average'], 0.00001);
+
+        // Ranking tim atasan hanya memuat bawahannya, jadi statistik seluruh karyawan tidak ditampilkan.
+        $this->actingAs($this->as('atasan@talentrank.test'))->get('/atasan/ranking')->assertOk()->assertViewHas('stats', null);
+    }
+
     public function test_periode_hanya_bisa_dimulai_bila_total_bobot_100(): void
     {
         $hrd = $this->as('hrd@talentrank.test');
