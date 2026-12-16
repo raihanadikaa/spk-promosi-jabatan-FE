@@ -450,5 +450,9 @@
     ":director menyetujui promosi :employee.": ":director approved the promotion of :employee.",
     ":director menolak promosi :employee: :note": ":director rejected the promotion of :employee: :note",
     "Bobot dikunci karena direktur sudah memutuskan sebagian rekomendasi pada periode ini.": "Weights are locked because the director has already decided some recommendations in this period.",
-    "Total bobot kriteria periode ini masih :total%. Atur bobot sampai tepat 100% sebelum periode dimulai.": "This period's criteria weights total :total%. Set them to exactly 100% before starting the period."
+    "Total bobot kriteria periode ini masih :total%. Atur bobot sampai tepat 100% sebelum periode dimulai.": "This period's criteria weights total :total%. Set them to exactly 100% before starting the period.",
+    "Ringkasan sementara": "Interim summary",
+    "Rata-rata nilai skala 0–100": "Average of 0–100 scores",
+    "Nilai terisi": "Values filled in",
+    "Hanya gambaran sementara, bukan skor SAW akhir.": "An interim overview only, not the final SAW score."
 }

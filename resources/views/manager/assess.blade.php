@@ -2,6 +2,9 @@
     use App\Support\Format;
 
     $raw = $employee['raw'] ?? [];
+    // FR-ASM-07: ringkasan sementara di sisi peramban (bukan skor SAW).
+    $manual = collect($criteria)->where('input', '!=', 'auto');
+    $scoreCodes = $manual->where('input', 'score')->pluck('code')->values();
 @endphp
 
 <x-app-layout :title="'Penilaian ' . $employee['name']"
@@ -23,7 +26,17 @@
     @endif
 
     <form method="POST" action="{{ route('manager.assessments.save', $employee['id']) }}" class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]" novalidate
-          x-data="{ submitting: false }"
+          x-data="{
+              submitting: false,
+              vals: {},
+              scoreCodes: {{ \Illuminate\Support\Js::from($scoreCodes) }},
+              get filled() { return Object.values(this.vals).filter(v => v !== '' && v !== null).length },
+              get average() {
+                  const xs = this.scoreCodes.map(c => this.vals[c]).filter(v => v !== '' && v !== null && !isNaN(v)).map(Number);
+                  if (!xs.length) return '–';
+                  return new Intl.NumberFormat(document.documentElement.lang || 'id', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(xs.reduce((a, b) => a + b, 0) / xs.length);
+              },
+          }"
           @submit="if ($event.submitter?.value === 'submit' && !confirm({{ \Illuminate\Support\Js::from('Kirim penilaian ' . $employee['name'] . ' ke HRD? Setelah dikirim, nilai terkunci.') }})) { $event.preventDefault(); return } setTimeout(() => submitting = true)">
         @csrf
         @method('PUT')
@@ -53,7 +66,7 @@
                                 <p class="text-xs text-ink-muted">otomatis</p>
                             </div>
                         @else
-                            <div x-data="{ v: {{ \Illuminate\Support\Js::from($value) }} }">
+                            <div x-data="{ v: {{ \Illuminate\Support\Js::from($value) }} }" x-effect="vals[{{ \Illuminate\Support\Js::from($code) }}] = v">
                                 <div class="relative">
                                     <input id="v-{{ $code }}" type="number" name="scores[{{ $code }}]" x-model="v"
                                            min="{{ $c['min'] }}" max="{{ $c['max'] }}" step="1" inputmode="numeric"
@@ -86,6 +99,21 @@
         </x-panel>
 
         <div class="space-y-4 xl:sticky xl:top-8 xl:self-start">
+            <x-panel title="Ringkasan sementara">
+                <dl class="space-y-2 text-base">
+                    @if ($scoreCodes->isNotEmpty())
+                        <div class="flex items-baseline justify-between gap-3">
+                            <dt class="text-ink-muted">{{ __('Rata-rata nilai skala 0–100') }}</dt>
+                            <dd class="num text-lg font-semibold" x-text="average">–</dd>
+                        </div>
+                    @endif
+                    <div class="flex items-baseline justify-between gap-3">
+                        <dt class="text-ink-muted">{{ __('Nilai terisi') }}</dt>
+                        <dd class="num font-semibold"><span x-text="filled">0</span> / {{ $manual->count() }}</dd>
+                    </div>
+                </dl>
+                <p class="mt-3 text-sm text-ink-muted">{{ __('Hanya gambaran sementara, bukan skor SAW akhir.') }}</p>
+            </x-panel>
             <x-panel title="Sebelum mengirim">
                 <ul class="space-y-2.5 text-base text-ink-muted">
                     <li class="flex gap-2"><x-icon name="check" class="mt-0.5 size-4 text-ok" /> Nilai berdasarkan catatan kerja selama periode, bukan kesan pribadi.</li>
