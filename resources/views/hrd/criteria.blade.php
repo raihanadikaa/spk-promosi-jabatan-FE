@@ -29,7 +29,11 @@
     @unless ($editable)
         <div class="mb-6 flex gap-3 rounded-panel border border-line bg-surface px-4 py-3 text-ink-muted" role="note">
             <x-icon name="lock" class="mt-0.5" />
-            <p>Periode {{ $period['name'] }} sudah ditutup; bobotnya dikunci. Buat periode baru untuk mengatur bobot berikutnya.</p>
+            @if ($lock === 'decided')
+                <p>Direktur sudah memutuskan sebagian rekomendasi periode {{ $period['name'] }}, jadi bobotnya dikunci agar keputusan tetap berdasar ranking yang sama.</p>
+            @else
+                <p>Periode {{ $period['name'] }} sudah ditutup; bobotnya dikunci. Buat periode baru untuk mengatur bobot berikutnya.</p>
+            @endif
         </div>
     @endunless
 
