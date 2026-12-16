@@ -263,7 +263,7 @@ class AuditTrailAndAnalysisTest extends TestCase
 
         $period = PromotionData::currentPeriod();
         $result = app(SensitivityAnalysis::class)->analyze($period);
-        $stored = RankingResult::where('period_id', $period['id'])->orderBy('rank')->limit(PromotionData::RECOMMENDED_COUNT)->pluck('employee_id')->all();
+        $stored = RankingResult::where('period_id', $period['id'])->orderBy('rank')->limit(PromotionData::recommendedCount())->pluck('employee_id')->all();
 
         $this->assertTrue($result['ready']);
         $this->assertSame($stored, $result['baseline_top']);

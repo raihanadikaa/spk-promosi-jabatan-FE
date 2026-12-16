@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\RankingResult;
 use App\Models\User;
 use App\Notifications\RevisionRequested;
+use App\Queries\PromotionData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +40,9 @@ class DecisionService
 
             if (! $result->period->isOngoing()) {
                 throw ValidationException::withMessages(['note' => __('Periode sudah ditutup; keputusan tidak bisa diubah.')]);
+            }
+            if (PromotionData::freshStaleReasons($result->period)) {
+                throw ValidationException::withMessages(['note' => __('Ranking belum sesuai data terbaru. Tunggu HRD menghitung ulang sebelum memutuskan.')]);
             }
             if (! $result->is_recommended) {
                 throw ValidationException::withMessages(['note' => __('Karyawan ini tidak termasuk rekomendasi promosi pada ranking terbaru.')]);

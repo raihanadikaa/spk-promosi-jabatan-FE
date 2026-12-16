@@ -124,7 +124,7 @@ class RankingService
             $rankingRows = [];
             foreach ($results as $employeeId => $r) {
                 $old = $existing[$employeeId] ?? null;
-                $recommended = $r['rank'] <= PromotionData::RECOMMENDED_COUNT;
+                $recommended = $r['rank'] <= PromotionData::recommendedCount();
 
                 if ($old?->isDecided()) {
                     $status = $old->approval_status;

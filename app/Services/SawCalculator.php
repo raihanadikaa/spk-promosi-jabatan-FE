@@ -11,7 +11,10 @@ namespace App\Services;
  *             Bila nilai terkecil 0 (mis. 0 hari absen), seluruh kolom digeser +1 lebih dulu:
  *             r = (min + 1) / (x + 1). Tanpa geseran, min/x = 0 untuk SEMUA nilai di atas 0
  *             (1 hari dan 30 hari dianggap sama buruknya). Kolom tanpa nilai 0 tidak berubah sama sekali.
- * Skor akhir: V = Σ wj · rij
+ * Skor akhir: V = Σ wj · rij, dijumlah dari r utuh lalu dibulatkan 4 desimal sekali di akhir
+ * (membulatkan tiap kontribusi dulu bisa menggeser urutan kandidat yang skornya berdekatan).
+ * Peringkat: skor (4 desimal) sama → peringkat sama (1, 2, 2, 4), sehingga kandidat seri di batas
+ * rekomendasi tidak ditentukan oleh urutan data.
  */
 class SawCalculator
 {
@@ -21,6 +24,63 @@ class SawCalculator
     public static function costOffset(float $min): float
     {
         return $min > 0 ? 0.0 : 1.0 - $min;
+    }
+
+    /**
+     * Matriks ternormalisasi R tanpa pembulatan: [alternatifId => [kodeKriteria => r]].
+     *
+     * @param  array<int, array{code: string, type: string}>  $criteria
+     * @param  array<int|string, array<string, float>>  $matrix
+     * @return array<int|string, array<string, float>>
+     */
+    public function normalizeMatrix(array $criteria, array $matrix): array
+    {
+        $bounds = [];
+        foreach ($criteria as $c) {
+            $column = array_column($matrix, $c['code']);
+            $min = (float) min($column);
+            $bounds[$c['code']] = ['max' => (float) max($column), 'min' => $min, 'offset' => self::costOffset($min)];
+        }
+
+        $normalized = [];
+        foreach ($matrix as $id => $row) {
+            foreach ($criteria as $c) {
+                $x = (float) $row[$c['code']];
+                $b = $bounds[$c['code']];
+                $normalized[$id][$c['code']] = $c['type'] === 'cost'
+                    ? ($b['min'] + $b['offset']) / ($x + $b['offset'])
+                    : ($b['max'] > 0 ? $x / $b['max'] : 0.0);
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Urutkan skor dari tertinggi dan beri peringkat kompetisi: skor sama → peringkat sama, peringkat berikutnya dilompati.
+     * Urutan tampil di antara skor seri mengikuti urutan masukan (stabil).
+     *
+     * @param  array<int|string, float>  $scores  skor yang sudah dibulatkan
+     * @return array<int|string, int> [alternatifId => peringkat], urut peringkat
+     */
+    public static function rankScores(array $scores): array
+    {
+        arsort($scores);
+
+        $ranks = [];
+        $position = 0;
+        $rank = 0;
+        $previous = null;
+        foreach ($scores as $id => $score) {
+            $position++;
+            if ($previous === null || $score < $previous) {
+                $rank = $position;
+            }
+            $ranks[$id] = $rank;
+            $previous = $score;
+        }
+
+        return $ranks;
     }
 
     /**
@@ -34,43 +94,26 @@ class SawCalculator
             return [];
         }
 
-        $bounds = [];
-        foreach ($criteria as $c) {
-            $column = array_column($matrix, $c['code']);
-            $min = (float) min($column);
-            $bounds[$c['code']] = ['max' => max($column), 'min' => $min, 'offset' => self::costOffset($min)];
+        $rows = [];
+        $scores = [];
+        foreach ($this->normalizeMatrix($criteria, $matrix) as $id => $r) {
+            $normalized = [];
+            $contributions = [];
+            $sum = 0.0;
+            foreach ($criteria as $c) {
+                $weighted = $r[$c['code']] * $c['weight'];
+                $sum += $weighted;
+                // Dibulatkan hanya untuk ditampilkan/disimpan sebagai jejak perhitungan.
+                $normalized[$c['code']] = round($r[$c['code']], 4);
+                $contributions[$c['code']] = round($weighted, 4);
+            }
+            $rows[$id] = ['normalized' => $normalized, 'contributions' => $contributions];
+            $scores[$id] = round($sum, 4);
         }
 
         $results = [];
-        foreach ($matrix as $id => $row) {
-            $normalized = [];
-            $contributions = [];
-
-            foreach ($criteria as $c) {
-                $x = (float) $row[$c['code']];
-                $b = $bounds[$c['code']];
-
-                $r = $c['type'] === 'cost'
-                    ? ($b['min'] + $b['offset']) / ($x + $b['offset'])
-                    : ($b['max'] > 0 ? $x / $b['max'] : 0.0);
-
-                $normalized[$c['code']] = round($r, 4);
-                $contributions[$c['code']] = round($r * $c['weight'], 4);
-            }
-
-            $results[$id] = [
-                'normalized' => $normalized,
-                'contributions' => $contributions,
-                'score' => round(array_sum($contributions), 4),
-                'rank' => 0,
-            ];
-        }
-
-        uasort($results, fn ($a, $b) => $b['score'] <=> $a['score']);
-
-        $rank = 0;
-        foreach ($results as &$result) {
-            $result['rank'] = ++$rank;
+        foreach (self::rankScores($scores) as $id => $rank) {
+            $results[$id] = $rows[$id] + ['score' => $scores[$id], 'rank' => $rank];
         }
 
         return $results;

@@ -6,6 +6,7 @@ use App\Models\AssessmentPeriod;
 use App\Models\CriteriaWeight;
 use App\Models\Criterion;
 use App\Models\RankingResult;
+use App\Queries\PromotionData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -87,6 +88,8 @@ class PeriodService
     public function activate(AssessmentPeriod $period): void
     {
         DB::transaction(function () use ($period) {
+            // Dibaca ulang dengan kunci: dua klik "Mulai" bersamaan tidak boleh sama-sama lolos.
+            $period = AssessmentPeriod::whereKey($period->id)->lockForUpdate()->firstOrFail();
             if ($period->status !== AssessmentPeriod::DRAFT) {
                 throw ValidationException::withMessages(['period' => __('Hanya periode berstatus draft yang bisa dimulai.')]);
             }
@@ -108,6 +111,9 @@ class PeriodService
             }
             if (! $period->calculated_at) {
                 throw ValidationException::withMessages(['period' => __('Ranking belum dihitung. Hitung ranking dulu sebelum menutup periode.')]);
+            }
+            if ($stale = PromotionData::freshStaleReasons($period)) {
+                throw ValidationException::withMessages(['period' => __('Ranking belum sesuai data terbaru. Hitung ulang ranking dulu sebelum menutup periode.') . ' ' . implode(' ', $stale)]);
             }
 
             $undecided = RankingResult::where('period_id', $period->id)

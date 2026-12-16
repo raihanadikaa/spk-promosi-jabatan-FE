@@ -435,5 +435,12 @@
     "role:direktur": "Director",
     "role:hrd": "HR",
     "role:karyawan": "Employee",
-    "role:manager": "Manager"
+    "role:manager": "Manager",
+    ":count karyawan di ranking sudah dinonaktifkan.": ":count employees in the ranking have been deactivated.",
+    ":count penilaian baru masuk setelah perhitungan terakhir.": ":count new assessments came in after the last calculation.",
+    ":count penilaian dibuka kembali setelah perhitungan terakhir dan belum dikirim ulang.": ":count assessments were reopened after the last calculation and have not been resubmitted.",
+    "Bobot atau jenis kriteria diubah setelah perhitungan terakhir.": "Criteria weights or types changed after the last calculation.",
+    "Ranking belum sesuai data terbaru. Hitung ulang ranking dulu sebelum menutup periode.": "The ranking does not reflect the latest data. Recalculate it before closing the period.",
+    "Ranking belum sesuai data terbaru. Tunggu HRD menghitung ulang sebelum memutuskan.": "The ranking does not reflect the latest data. Wait for HR to recalculate before deciding.",
+    "Ranking periode ini belum pernah dihitung.": "The ranking for this period has never been calculated."
 }

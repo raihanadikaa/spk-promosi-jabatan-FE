@@ -33,7 +33,7 @@ class SensitivityAnalysis
         $criteria = PromotionData::criteria($period['id']);
         $weights = array_column($criteria, 'weight', 'code');
         $matrix = $this->matrix($period, array_column($criteria, 'code', 'id'));
-        $top = PromotionData::RECOMMENDED_COUNT;
+        $top = PromotionData::recommendedCount();
 
         if (count($matrix) < 2 || array_sum($weights) !== 100) {
             return ['ready' => false, 'participants' => count($matrix), 'weights' => $weights, 'criteria' => $criteria];
@@ -51,7 +51,7 @@ class SensitivityAnalysis
         $analysis = Cache::remember($key, now()->addMinutes(30), function () use ($criteria, $weights, $r, $top) {
             $normalized = $r();
             $baseline = $this->run($weights, $normalized);
-            $baseTop = array_slice(array_keys($baseline), 0, $top);
+            $baseTop = self::topIds($baseline, $top);
 
             $scenarios = [];
             $thresholds = [];
@@ -61,17 +61,16 @@ class SensitivityAnalysis
                     $scenarios[$c['code']][$d] = $shifted === null ? null : $this->compare($baseline, $this->run($shifted, $normalized), $top);
                 }
                 $thresholds[$c['code']] = [
-                    'down' => $this->criticalShift($weights, $normalized, $c['code'], -1, $baseTop),
-                    'up' => $this->criticalShift($weights, $normalized, $c['code'], 1, $baseTop),
+                    'down' => $this->criticalShift($weights, $normalized, $c['code'], -1, $baseTop, $top),
+                    'up' => $this->criticalShift($weights, $normalized, $c['code'], 1, $baseTop, $top),
                 ];
             }
 
             return [
                 'baseline_top' => $baseTop,
+                'baseline_ranks' => array_map(fn ($id) => $baseline[$id]['rank'], array_combine($baseTop, $baseTop)),
                 // Skor peringkat terakhir yang direkomendasikan & peringkat sesudahnya: makin tipis selisihnya, makin mudah tergeser.
-                'margin' => count($baseline) > $top
-                    ? round($baseline[$baseTop[$top - 1]]['score'] - array_values($baseline)[$top]['score'], 4)
-                    : null,
+                'margin' => self::margin($baseline, $baseTop),
                 'scenarios' => $scenarios,
                 'thresholds' => $thresholds,
             ];
@@ -102,6 +101,7 @@ class SensitivityAnalysis
             'criteria' => $criteria,
             'weights' => $weights,
             'baseline_top' => $analysis['baseline_top'],
+            'baseline_ranks' => $analysis['baseline_ranks'] ?? [],
             'margin' => $analysis['margin'],
             'scenarios' => $analysis['scenarios'],
             'thresholds' => $analysis['thresholds'],
@@ -149,19 +149,15 @@ class SensitivityAnalysis
      */
     private function normalize(array $criteria, array $matrix): array
     {
-        $input = array_map(fn ($c) => ['code' => $c['code'], 'weight' => 0.0, 'type' => $c['type']], $criteria);
-        $normalized = [];
-        // Urutan baris dijaga (urut id karyawan) supaya skor seri diurutkan sama di setiap skenario.
-        $result = $this->saw->calculate($input, $matrix);
-        foreach (array_keys($matrix) as $id) {
-            $normalized[$id] = $result[$id]['normalized'];
-        }
+        $input = array_map(fn ($c) => ['code' => $c['code'], 'type' => $c['type']], $criteria);
 
-        return $normalized;
+        // r utuh (tanpa pembulatan) seperti perhitungan utama; urutan baris dijaga (urut id karyawan)
+        // supaya skor seri diurutkan sama di setiap skenario.
+        return $this->saw->normalizeMatrix($input, $matrix);
     }
 
     /**
-     * V = Σ w·r untuk semua karyawan, lalu diurutkan (pembulatan sama dengan SawCalculator).
+     * V = Σ w·r untuk semua karyawan, lalu diurutkan (pembulatan & aturan skor seri sama dengan SawCalculator).
      *
      * @return array<int, array{score: float, rank: int}> urut peringkat
      */
@@ -172,19 +168,38 @@ class SensitivityAnalysis
         foreach ($normalized as $id => $row) {
             $sum = 0.0;
             foreach ($fractions as $code => $w) {
-                $sum += round($row[$code] * $w, 4);
+                $sum += $row[$code] * $w;
             }
             $scores[$id] = round($sum, 4);
         }
-        arsort($scores); // stabil: skor seri tetap urut seperti matriks
 
         $ranked = [];
-        $rank = 0;
-        foreach ($scores as $id => $score) {
-            $ranked[$id] = ['score' => $score, 'rank' => ++$rank];
+        foreach (SawCalculator::rankScores($scores) as $id => $rank) {
+            $ranked[$id] = ['score' => $scores[$id], 'rank' => $rank];
         }
 
         return $ranked;
+    }
+
+    /**
+     * Kandidat yang direkomendasikan: peringkat ≤ $top (kandidat seri di batas ikut semua, sama seperti RankingService).
+     *
+     * @return array<int, int|string>
+     */
+    private static function topIds(array $ranked, int $top): array
+    {
+        return array_keys(array_filter($ranked, fn ($r) => $r['rank'] <= $top));
+    }
+
+    /** Selisih skor kandidat terakhir yang direkomendasikan dengan kandidat pertama di luar rekomendasi (null jika tidak ada). */
+    private static function margin(array $baseline, array $baseTop): ?float
+    {
+        $outside = array_diff_key($baseline, array_flip($baseTop));
+        if ($baseTop === [] || $outside === []) {
+            return null;
+        }
+
+        return round($baseline[end($baseTop)]['score'] - reset($outside)['score'], 4);
     }
 
     /**
@@ -211,8 +226,8 @@ class SensitivityAnalysis
 
     private function compare(array $baseline, array $result, int $top): array
     {
-        $baseTop = array_slice(array_keys($baseline), 0, $top);
-        $newTop = array_slice(array_keys($result), 0, $top);
+        $baseTop = self::topIds($baseline, $top);
+        $newTop = self::topIds($result, $top);
         $moved = 0;
         $maxShift = 0;
         foreach ($result as $id => $r) {
@@ -236,16 +251,15 @@ class SensitivityAnalysis
      * Pergeseran terkecil (1..MAX_SHIFT poin, ke satu arah) yang mengubah susunan kandidat yang direkomendasikan.
      * null = tetap sama sampai batas pencarian atau sampai bobot mentok 0/100.
      */
-    private function criticalShift(array $weights, array $normalized, string $code, int $direction, array $baseTop): ?int
+    private function criticalShift(array $weights, array $normalized, string $code, int $direction, array $baseTop, int $top): ?int
     {
-        $top = count($baseTop);
         for ($step = 1; $step <= self::MAX_SHIFT; $step++) {
             $shifted = $this->shift($weights, $code, $direction * $step);
             if ($shifted === null) {
                 return null;
             }
-            $newTop = array_slice(array_keys($this->run($shifted, $normalized)), 0, $top);
-            if (array_diff($baseTop, $newTop)) {
+            $newTop = self::topIds($this->run($shifted, $normalized), $top);
+            if (array_diff($baseTop, $newTop) || array_diff($newTop, $baseTop)) {
                 return $step;
             }
         }
