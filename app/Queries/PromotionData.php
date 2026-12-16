@@ -637,7 +637,15 @@ class PromotionData
         }
 
         $reasons = [];
-        $new = (clone $submitted)->where('submitted_at', '>', $calculatedAt)->count();
+        // Baru = dikirim setelah perhitungan, ATAU belum punya baris ranking sama sekali. Yang kedua pasti
+        // (tidak bergantung jam): penilaian yang masuk di detik yang sama dengan perhitungan tetap terdeteksi.
+        $new = (clone $submitted)
+            ->whereHas('employee', fn ($q) => $q->where('is_active', true))
+            ->where(fn ($q) => $q->where('submitted_at', '>', $calculatedAt)
+                ->orWhereNotExists(fn ($r) => $r->select(DB::raw(1))->from('ranking_results')
+                    ->whereColumn('ranking_results.employee_id', 'assessments.employee_id')
+                    ->whereColumn('ranking_results.period_id', 'assessments.period_id')))
+            ->count();
         if ($new > 0) {
             $reasons[] = __(':count penilaian baru masuk setelah perhitungan terakhir.', ['count' => $new]);
         }

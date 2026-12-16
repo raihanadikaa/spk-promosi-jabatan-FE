@@ -408,4 +408,28 @@ class PromotionWorkflowTest extends TestCase
         $this->assertSame([], PromotionData::staleReasons());
         $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
     }
+
+    public function test_ranking_periode_lalu_bisa_dilihat_lewat_pemilih_periode(): void
+    {
+        $closed = AssessmentPeriod::where('status', 'closed')->firstOrFail();
+        $current = $this->period();
+        $hrd = $this->as('hrd@talentrank.test');
+        $first = RankingResult::where(['period_id' => $closed->id, 'rank' => 1])->with('employee')->firstOrFail();
+
+        $this->actingAs($hrd)->get('/hrd/ranking')->assertOk()->assertSee('Ranking ' . $current->period_name)
+            ->assertSee('id="pilih-periode"', false);
+        $this->actingAs($hrd)->get("/hrd/ranking?periode={$closed->id}")->assertOk()
+            ->assertSee('Ranking ' . $closed->period_name)
+            ->assertSee("/hrd/ranking/{$first->employee_id}?periode={$closed->id}", false)
+            ->assertSee("/hrd/ranking/unduh?periode={$closed->id}", false);
+
+        $this->actingAs($hrd)->get("/hrd/ranking/{$first->employee_id}?periode={$closed->id}")->assertOk()->assertSee($first->employee->name);
+        $csv = $this->actingAs($hrd)->get("/hrd/ranking/unduh?periode={$closed->id}")->assertOk()->streamedContent();
+        $this->assertStringContainsString($first->employee->name, $csv);
+        $this->actingAs($hrd)->get("/hrd/ranking/laporan?periode={$closed->id}")->assertOk()->assertSee($closed->period_name);
+        $this->actingAs($this->as('direktur@talentrank.test'))->get("/direktur/ranking?periode={$closed->id}")->assertOk()->assertSee('Ranking ' . $closed->period_name);
+
+        // Periode tak dikenal kembali ke periode berjalan.
+        $this->actingAs($hrd)->get('/hrd/ranking?periode=99999')->assertOk()->assertSee('Ranking ' . $current->period_name);
+    }
 }
