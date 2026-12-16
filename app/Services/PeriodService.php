@@ -96,6 +96,13 @@ class PeriodService
             if (AssessmentPeriod::ongoing()->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['period' => __('Masih ada periode yang berlangsung. Tutup periode itu dulu.')]);
             }
+            // FR-PRD-04 / BR-03: periode hanya bisa dimulai bila setiap kriteria punya bobot dan totalnya tepat 100%
+            // (mis. setelah kriteria ditambah/dihapus, bobot periode draft perlu diatur ulang dulu).
+            $weights = $period->weights()->pluck('weight_value', 'criteria_id');
+            $total = (int) $weights->sum();
+            if ($total !== 100 || $weights->count() !== Criterion::count()) {
+                throw ValidationException::withMessages(['period' => __('Total bobot kriteria periode ini masih :total%. Atur bobot sampai tepat 100% sebelum periode dimulai.', ['total' => $total])]);
+            }
 
             $period->update(['status' => AssessmentPeriod::ONGOING]);
         });

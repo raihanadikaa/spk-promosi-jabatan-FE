@@ -186,6 +186,29 @@ class PromotionWorkflowTest extends TestCase
         $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasErrors('period');
     }
 
+    public function test_periode_hanya_bisa_dimulai_bila_total_bobot_100(): void
+    {
+        $hrd = $this->as('hrd@talentrank.test');
+        AssessmentPeriod::where('status', AssessmentPeriod::ONGOING)->update(['status' => AssessmentPeriod::CLOSED]);
+        $this->actingAs($hrd)->post('/hrd/periode', [
+            'period_name' => 'Semester 1 2027', 'start_date' => '2027-01-01', 'end_date' => '2027-06-30', 'assessment_deadline' => '2027-05-01',
+        ])->assertSessionHasNoErrors();
+        $draft = AssessmentPeriod::where('period_name', 'Semester 1 2027')->firstOrFail();
+        $this->assertSame(100, (int) $draft->weights()->sum('weight_value'));
+
+        // Mis. kriteria berbobot 30% dihapus: total periode draft tinggal 70%.
+        $c2 = DB::table('criteria')->where('code', 'C2')->value('id');
+        $draft->weights()->where('criteria_id', $c2)->update(['weight_value' => 0]);
+
+        $response = $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasErrors('period');
+        $this->assertStringContainsString('70%', $response->getSession()->get('errors')->first('period'));
+        $this->assertSame(AssessmentPeriod::DRAFT, $draft->fresh()->status);
+
+        $draft->weights()->where('criteria_id', $c2)->update(['weight_value' => 30]);
+        $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasNoErrors();
+        $this->assertSame(AssessmentPeriod::ONGOING, $draft->fresh()->status);
+    }
+
     public function test_hrd_mengelola_karyawan_dan_atasan_penilai(): void
     {
         $hrd = $this->as('hrd@talentrank.test');
