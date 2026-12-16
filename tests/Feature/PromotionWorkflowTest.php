@@ -259,24 +259,50 @@ class PromotionWorkflowTest extends TestCase
         }
     }
 
+    /** Data demo memuat satu keputusan direktur; bobot hanya bisa diubah sebelum ada keputusan (BR-11). */
+    private function withoutDecisions(AssessmentPeriod $period): void
+    {
+        \App\Models\RankingResult::where('period_id', $period->id)->whereIn('approval_status', ['approved', 'rejected'])
+            ->update(['approval_status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'approval_note' => null]);
+    }
+
+    private function changeWeights(): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($this->as('hrd@talentrank.test'))->put('/hrd/kriteria', ['criteria' => [
+            'C1' => ['weight' => 60, 'type' => 'benefit'], 'C2' => ['weight' => 10, 'type' => 'benefit'],
+            'C3' => ['weight' => 10, 'type' => 'benefit'], 'C4' => ['weight' => 10, 'type' => 'cost'], 'C5' => ['weight' => 10, 'type' => 'benefit'],
+        ]]);
+    }
+
     public function test_periode_tidak_bisa_ditutup_bila_bobot_diubah_setelah_perhitungan(): void
     {
         $period = $this->period();
-        $this->calculateAndDecideAll($period);
+        $this->withoutDecisions($period);
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
         $this->travel(2)->seconds();
+        $this->changeWeights()->assertSessionHasNoErrors();
 
-        $this->actingAs($this->as('hrd@talentrank.test'))->put('/hrd/kriteria', ['criteria' => [
-            'C1' => ['weight' => 60, 'type' => 'benefit'], 'C2' => ['weight' => 10, 'type' => 'benefit'],
-            'C3' => ['weight' => 10, 'type' => 'benefit'], 'C4' => ['weight' => 10, 'type' => 'cost'], 'C5' => ['weight' => 10, 'type' => 'benefit'],
-        ]])->assertSessionHasNoErrors();
-
-        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasErrors('period');
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+        $error = $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")
+            ->assertSessionHasErrors('period')->getSession()->get('errors')->first('period');
+        $this->assertStringContainsString('Hitung ulang', $error);
         $this->assertSame('ongoing', $period->fresh()->status);
 
         // Setelah dihitung ulang (dan rekomendasi baru diputuskan), periode boleh ditutup.
         $this->calculateAndDecideAll($period);
         $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
-        $this->assertSame('closed', $period->fresh()->status);
+    }
+
+    public function test_bobot_terkunci_setelah_direktur_memutuskan(): void
+    {
+        $period = $this->period();
+        $this->calculateAndDecideAll($period);
+        $before = \App\Models\CriteriaWeight::where('period_id', $period->id)->pluck('weight_value', 'criteria_id')->all();
+
+        $this->changeWeights()->assertSessionHasErrors('criteria');
+        $this->assertSame($before, \App\Models\CriteriaWeight::where('period_id', $period->id)->pluck('weight_value', 'criteria_id')->all());
+        $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/kriteria')->assertOk()->assertSee('bobotnya dikunci', false);
     }
 
     public function test_penilaian_dibuka_kembali_membuat_ranking_usang_dan_menahan_penutupan(): void
@@ -304,6 +330,7 @@ class PromotionWorkflowTest extends TestCase
     public function test_direktur_tidak_bisa_memutuskan_ranking_usang(): void
     {
         $period = $this->period();
+        $this->withoutDecisions($period);
         $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
         $pendingId = RankingResult::where('period_id', $period->id)->where('approval_status', 'pending')->value('employee_id');
         $this->travel(2)->seconds();

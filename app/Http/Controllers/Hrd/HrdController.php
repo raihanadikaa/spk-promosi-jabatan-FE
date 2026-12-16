@@ -173,14 +173,24 @@ class HrdController extends Controller
             return $this->noPeriodView();
         }
         $period = PromotionData::periodArray($model);
+        $lock = $period['status'] === AssessmentPeriod::CLOSED ? 'closed' : (self::hasFinalDecision($model) ? 'decided' : null);
 
         return view('hrd.criteria', [
             'criteria' => PromotionData::criteria($period['id']),
             'period' => $period,
-            'editable' => $period['status'] !== AssessmentPeriod::CLOSED,
+            'editable' => $lock === null,
+            'lock' => $lock,
             'previousName' => $model->previous()?->period_name,
             'structureEditable' => ! AssessmentPeriod::ongoing()->exists(),
         ]);
+    }
+
+    /** Sudah ada keputusan final direktur (disetujui/ditolak) pada periode ini. */
+    private static function hasFinalDecision(AssessmentPeriod $period): bool
+    {
+        return \App\Models\RankingResult::where('period_id', $period->id)
+            ->whereIn('approval_status', [\App\Models\RankingResult::APPROVED, \App\Models\RankingResult::REJECTED])
+            ->exists();
     }
 
     public function updateWeights(UpdateWeightsRequest $request): RedirectResponse
@@ -188,6 +198,10 @@ class HrdController extends Controller
         $period = PromotionData::weightsPeriodModel();
         if (! $period || $period->status === AssessmentPeriod::CLOSED) {
             throw ValidationException::withMessages(['criteria' => __('Bobot periode yang sudah ditutup tidak bisa diubah.')]);
+        }
+        if (self::hasFinalDecision($period)) {
+            // BR-11 / FR-KRT-05: setelah direktur memutuskan, bobot dikunci agar keputusan tetap berdasar ranking yang sama.
+            throw ValidationException::withMessages(['criteria' => __('Bobot dikunci karena direktur sudah memutuskan sebagian rekomendasi pada periode ini.')]);
         }
 
         $changes = DB::transaction(function () use ($request, $period) {

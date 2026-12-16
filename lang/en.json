@@ -448,5 +448,6 @@
     "Promosi disetujui": "Promotion approved",
     "Promosi ditolak": "Promotion rejected",
     ":director menyetujui promosi :employee.": ":director approved the promotion of :employee.",
-    ":director menolak promosi :employee: :note": ":director rejected the promotion of :employee: :note"
+    ":director menolak promosi :employee: :note": ":director rejected the promotion of :employee: :note",
+    "Bobot dikunci karena direktur sudah memutuskan sebagian rekomendasi pada periode ini.": "Weights are locked because the director has already decided some recommendations in this period."
 }

@@ -34,12 +34,20 @@ class AuditTrailAndAnalysisTest extends TestCase
         return AssessmentPeriod::where('status', 'ongoing')->firstOrFail();
     }
 
+    /** Data demo memuat satu keputusan direktur; bobot hanya bisa diubah sebelum ada keputusan (BR-11). */
+    private function withoutDecisions(AssessmentPeriod $period): void
+    {
+        \App\Models\RankingResult::where('period_id', $period->id)->whereIn('approval_status', ['approved', 'rejected'])
+            ->update(['approval_status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'approval_note' => null]);
+    }
+
     /* ---------------- Log aktivitas ---------------- */
 
     public function test_aksi_penting_tercatat_di_log_dengan_pelaku_dan_periode(): void
     {
         $period = $this->period();
         $hrd = $this->as('hrd@talentrank.test');
+        $this->withoutDecisions($period);
 
         $this->actingAs($hrd)->put('/hrd/kriteria', ['criteria' => [
             'C1' => ['weight' => 10, 'type' => 'benefit'], 'C2' => ['weight' => 35, 'type' => 'benefit'],
@@ -140,6 +148,7 @@ class AuditTrailAndAnalysisTest extends TestCase
         $closed = AssessmentPeriod::where('status', 'closed')->firstOrFail();
         $current = $this->period();
         $hrd = $this->as('hrd@talentrank.test');
+        $this->withoutDecisions($current);
         PromotionData::flush();
         $closedBefore = collect(PromotionData::criteria($closed->id))->pluck('type', 'code')->all();
         $this->assertSame('cost', $closedBefore['C4']);
