@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\RankingResult;
 use App\Models\User;
+use App\Notifications\DecisionMade;
 use App\Notifications\RevisionRequested;
+use App\Queries\PromotionData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -40,6 +42,9 @@ class DecisionService
             if (! $result->period->isOngoing()) {
                 throw ValidationException::withMessages(['note' => __('Periode sudah ditutup; keputusan tidak bisa diubah.')]);
             }
+            if (PromotionData::freshStaleReasons($result->period)) {
+                throw ValidationException::withMessages(['note' => __('Ranking belum sesuai data terbaru. Tunggu HRD menghitung ulang sebelum memutuskan.')]);
+            }
             if (! $result->is_recommended) {
                 throw ValidationException::withMessages(['note' => __('Karyawan ini tidak termasuk rekomendasi promosi pada ranking terbaru.')]);
             }
@@ -59,9 +64,17 @@ class DecisionService
             return $result;
         });
 
+        $hrd = User::with('role')->where('is_active', true)->whereHas('role', fn ($r) => $r->where('role_name', 'hrd'))->get();
+        $result->load('employee:id,name,supervisor_id', 'employee.supervisor.role');
         if ($status === RankingResult::REVISION) {
-            $hrd = User::where('is_active', true)->whereHas('role', fn ($r) => $r->where('role_name', 'hrd'))->get();
-            Notification::send($hrd, new RevisionRequested($result->load('employee:id,name'), $director->name));
+            Notification::send($hrd, new RevisionRequested($result, $director->name));
+
+            return;
         }
+
+        // FR-APR-07: hasil keputusan dikirim ke HRD dan atasan langsung kandidat (bila akunnya aktif).
+        $supervisor = $result->employee->supervisor;
+        $recipients = $supervisor?->is_active ? $hrd->push($supervisor)->unique('id') : $hrd;
+        Notification::send($recipients, new DecisionMade($result, $director->name));
     }
 }

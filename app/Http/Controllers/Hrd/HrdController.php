@@ -101,7 +101,7 @@ class HrdController extends Controller
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, EmployeeImportService::HEADER, ';');
-            fputcsv($out, ['Contoh Nama', '3201990101', array_values(PromotionData::departments())[0] ?? 'Operasional', array_values(PromotionData::positions())[0] ?? 'Staf', '2022-01-17', ''], ';');
+            fputcsv($out, ['Contoh Nama', '3201990101', array_values(PromotionData::departments())[0] ?? 'Operasional', array_values(PromotionData::positions())[0]['name'] ?? 'Staf', '2022-01-17', ''], ';');
             fclose($out);
         }, 'templat-karyawan.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
@@ -173,14 +173,24 @@ class HrdController extends Controller
             return $this->noPeriodView();
         }
         $period = PromotionData::periodArray($model);
+        $lock = $period['status'] === AssessmentPeriod::CLOSED ? 'closed' : (self::hasFinalDecision($model) ? 'decided' : null);
 
         return view('hrd.criteria', [
             'criteria' => PromotionData::criteria($period['id']),
             'period' => $period,
-            'editable' => $period['status'] !== AssessmentPeriod::CLOSED,
+            'editable' => $lock === null,
+            'lock' => $lock,
             'previousName' => $model->previous()?->period_name,
             'structureEditable' => ! AssessmentPeriod::ongoing()->exists(),
         ]);
+    }
+
+    /** Sudah ada keputusan final direktur (disetujui/ditolak) pada periode ini. */
+    private static function hasFinalDecision(AssessmentPeriod $period): bool
+    {
+        return \App\Models\RankingResult::where('period_id', $period->id)
+            ->whereIn('approval_status', [\App\Models\RankingResult::APPROVED, \App\Models\RankingResult::REJECTED])
+            ->exists();
     }
 
     public function updateWeights(UpdateWeightsRequest $request): RedirectResponse
@@ -188,6 +198,10 @@ class HrdController extends Controller
         $period = PromotionData::weightsPeriodModel();
         if (! $period || $period->status === AssessmentPeriod::CLOSED) {
             throw ValidationException::withMessages(['criteria' => __('Bobot periode yang sudah ditutup tidak bisa diubah.')]);
+        }
+        if (self::hasFinalDecision($period)) {
+            // BR-11 / FR-KRT-05: setelah direktur memutuskan, bobot dikunci agar keputusan tetap berdasar ranking yang sama.
+            throw ValidationException::withMessages(['criteria' => __('Bobot dikunci karena direktur sudah memutuskan sebagian rekomendasi pada periode ini.')]);
         }
 
         $changes = DB::transaction(function () use ($request, $period) {
@@ -291,6 +305,10 @@ class HrdController extends Controller
             'bobot' => collect(PromotionData::criteria($period->id))->pluck('weight', 'code')->all(),
         ]);
 
+        if ($count === 0) {
+            return back()->with('success', __('Tidak ada penilaian terkirim yang tersisa, jadi ranking lama yang belum diputuskan dikosongkan.'));
+        }
+
         return back()->with('success', __('Ranking dihitung ulang dari :count penilaian terkirim.', ['count' => $count]));
     }
 
@@ -350,10 +368,12 @@ class HrdController extends Controller
                 ['V (skor)', 'Peringkat'],
             ), ';');
 
-            PromotionData::rankingQuery($period)->chunk(200, function ($results) use ($out, $period, $codes, $num, $safe) {
+            // Kode alternatif diambil dari urutan baris, bukan peringkat: skor seri berbagi peringkat, kodenya tetap unik.
+            $seq = 0;
+            PromotionData::rankingQuery($period)->chunk(200, function ($results) use ($out, $period, $codes, $num, $safe, &$seq) {
                 foreach (PromotionData::rankingRows($results, $period) as $row) {
                     fputcsv($out, array_map($safe, array_merge(
-                        ['A' . $row['rank'], $row['name'], $row['nik']],
+                        ['A' . ++$seq, $row['name'], $row['nik']],
                         array_map(fn ($c) => $num($row['raw'][$c] ?? 0, 2), $codes),
                         [''],
                         array_map(fn ($c) => $num($row['normalized'][$c] ?? 0), $codes),

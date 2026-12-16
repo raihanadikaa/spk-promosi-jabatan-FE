@@ -186,6 +186,46 @@ class PromotionWorkflowTest extends TestCase
         $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasErrors('period');
     }
 
+    public function test_halaman_ranking_menampilkan_statistik_ringkas(): void
+    {
+        $period = AssessmentPeriod::where('status', AssessmentPeriod::ONGOING)->firstOrFail();
+        $results = RankingResult::where('period_id', $period->id)->get();
+        $this->assertNotEmpty($results);
+        $threshold = (float) $results->where('is_recommended', true)->min('final_score');
+
+        $stats = $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/ranking')->assertOk()
+            ->assertSee('Ambang rekomendasi')->viewData('stats');
+        $this->assertSame($results->count(), $stats['count']);
+        $this->assertEqualsWithDelta($threshold, $stats['threshold'], 0.00001);
+        $this->assertEqualsWithDelta(round((float) $results->avg('final_score'), 4), $stats['average'], 0.00001);
+
+        // Ranking tim atasan hanya memuat bawahannya, jadi statistik seluruh karyawan tidak ditampilkan.
+        $this->actingAs($this->as('atasan@talentrank.test'))->get('/atasan/ranking')->assertOk()->assertViewHas('stats', null);
+    }
+
+    public function test_periode_hanya_bisa_dimulai_bila_total_bobot_100(): void
+    {
+        $hrd = $this->as('hrd@talentrank.test');
+        AssessmentPeriod::where('status', AssessmentPeriod::ONGOING)->update(['status' => AssessmentPeriod::CLOSED]);
+        $this->actingAs($hrd)->post('/hrd/periode', [
+            'period_name' => 'Semester 1 2027', 'start_date' => '2027-01-01', 'end_date' => '2027-06-30', 'assessment_deadline' => '2027-05-01',
+        ])->assertSessionHasNoErrors();
+        $draft = AssessmentPeriod::where('period_name', 'Semester 1 2027')->firstOrFail();
+        $this->assertSame(100, (int) $draft->weights()->sum('weight_value'));
+
+        // Mis. kriteria berbobot 30% dihapus: total periode draft tinggal 70%.
+        $c2 = DB::table('criteria')->where('code', 'C2')->value('id');
+        $draft->weights()->where('criteria_id', $c2)->update(['weight_value' => 0]);
+
+        $response = $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasErrors('period');
+        $this->assertStringContainsString('70%', $response->getSession()->get('errors')->first('period'));
+        $this->assertSame(AssessmentPeriod::DRAFT, $draft->fresh()->status);
+
+        $draft->weights()->where('criteria_id', $c2)->update(['weight_value' => 30]);
+        $this->actingAs($hrd)->post("/hrd/periode/{$draft->id}/mulai")->assertSessionHasNoErrors();
+        $this->assertSame(AssessmentPeriod::ONGOING, $draft->fresh()->status);
+    }
+
     public function test_hrd_mengelola_karyawan_dan_atasan_penilai(): void
     {
         $hrd = $this->as('hrd@talentrank.test');
@@ -247,5 +287,189 @@ class PromotionWorkflowTest extends TestCase
         $this->assertStringContainsString('Peringkat;Nama;NIK', $csv);
         $this->assertStringContainsString("'=HYPERLINK", $csv);
         $this->assertStringNotContainsString(';=HYPERLINK', $csv);
+    }
+
+    /** Hitung ranking lalu putuskan semua rekomendasi yang menunggu (periode siap ditutup). */
+    private function calculateAndDecideAll(AssessmentPeriod $period): void
+    {
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $direktur = $this->as('direktur@talentrank.test');
+        foreach (RankingResult::where('period_id', $period->id)->where('approval_status', 'pending')->pluck('employee_id') as $id) {
+            $this->actingAs($direktur)->post("/direktur/ranking/{$id}/keputusan", ['decision' => 'approve'])->assertSessionHasNoErrors();
+        }
+    }
+
+    /** Data demo memuat satu keputusan direktur; bobot hanya bisa diubah sebelum ada keputusan (BR-11). */
+    private function withoutDecisions(AssessmentPeriod $period): void
+    {
+        \App\Models\RankingResult::where('period_id', $period->id)->whereIn('approval_status', ['approved', 'rejected'])
+            ->update(['approval_status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'approval_note' => null]);
+    }
+
+    private function changeWeights(): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($this->as('hrd@talentrank.test'))->put('/hrd/kriteria', ['criteria' => [
+            'C1' => ['weight' => 60, 'type' => 'benefit'], 'C2' => ['weight' => 10, 'type' => 'benefit'],
+            'C3' => ['weight' => 10, 'type' => 'benefit'], 'C4' => ['weight' => 10, 'type' => 'cost'], 'C5' => ['weight' => 10, 'type' => 'benefit'],
+        ]]);
+    }
+
+    public function test_periode_tidak_bisa_ditutup_bila_bobot_diubah_setelah_perhitungan(): void
+    {
+        $period = $this->period();
+        $this->withoutDecisions($period);
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $this->travel(2)->seconds();
+        $this->changeWeights()->assertSessionHasNoErrors();
+
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+        $error = $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")
+            ->assertSessionHasErrors('period')->getSession()->get('errors')->first('period');
+        $this->assertStringContainsString('Hitung ulang', $error);
+        $this->assertSame('ongoing', $period->fresh()->status);
+
+        // Setelah dihitung ulang (dan rekomendasi baru diputuskan), periode boleh ditutup.
+        $this->calculateAndDecideAll($period);
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
+    }
+
+    public function test_bobot_terkunci_setelah_direktur_memutuskan(): void
+    {
+        $period = $this->period();
+        $this->calculateAndDecideAll($period);
+        $before = \App\Models\CriteriaWeight::where('period_id', $period->id)->pluck('weight_value', 'criteria_id')->all();
+
+        $this->changeWeights()->assertSessionHasErrors('criteria');
+        $this->assertSame($before, \App\Models\CriteriaWeight::where('period_id', $period->id)->pluck('weight_value', 'criteria_id')->all());
+        $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/kriteria')->assertOk()->assertSee('bobotnya dikunci', false);
+    }
+
+    public function test_penilaian_dibuka_kembali_membuat_ranking_usang_dan_menahan_penutupan(): void
+    {
+        $period = $this->period();
+        $this->calculateAndDecideAll($period);
+
+        // Kandidat di luar rekomendasi (belum diputuskan) yang penilaiannya dibuka kembali HRD.
+        $employeeId = RankingResult::where('period_id', $period->id)->whereNull('approval_status')->value('employee_id');
+        $assessment = Assessment::where(['period_id' => $period->id, 'employee_id' => $employeeId])->firstOrFail();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/penilaian/{$assessment->id}/buka")->assertSessionHasNoErrors();
+
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons(), 'Ranking masih memuat penilaian yang sudah dibuka kembali');
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasErrors('period');
+
+        // Hitung ulang: penilaian yang belum dikirim ulang keluar dari ranking dan periode bisa ditutup.
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $this->assertFalse(RankingResult::where(['period_id' => $period->id, 'employee_id' => $employeeId])->exists());
+        PromotionData::flush();
+        $this->assertSame([], PromotionData::staleReasons());
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
+    }
+
+    public function test_direktur_tidak_bisa_memutuskan_ranking_usang(): void
+    {
+        $period = $this->period();
+        $this->withoutDecisions($period);
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $pendingId = RankingResult::where('period_id', $period->id)->where('approval_status', 'pending')->value('employee_id');
+        $this->travel(2)->seconds();
+
+        $this->actingAs($this->as('hrd@talentrank.test'))->put('/hrd/kriteria', ['criteria' => [
+            'C1' => ['weight' => 60, 'type' => 'benefit'], 'C2' => ['weight' => 10, 'type' => 'benefit'],
+            'C3' => ['weight' => 10, 'type' => 'benefit'], 'C4' => ['weight' => 10, 'type' => 'cost'], 'C5' => ['weight' => 10, 'type' => 'benefit'],
+        ]])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->as('direktur@talentrank.test'))->post("/direktur/ranking/{$pendingId}/keputusan", ['decision' => 'approve'])
+            ->assertSessionHasErrors('note');
+        $this->assertSame('pending', RankingResult::where(['period_id' => $period->id, 'employee_id' => $pendingId])->value('approval_status'));
+    }
+
+    public function test_jumlah_rekomendasi_bisa_diatur_lewat_config(): void
+    {
+        config(['app.recommended_count' => 5]);
+        $period = $this->period();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+
+        $recommended = RankingResult::where('period_id', $period->id)->where('is_recommended', true)->pluck('rank')->all();
+        $this->assertNotEmpty($recommended);
+        $this->assertLessThanOrEqual(5, max($recommended));
+        $this->assertSame(5, RankingResult::where('period_id', $period->id)->where('rank', '<=', 5)->where('is_recommended', true)->count());
+    }
+
+    public function test_matriks_saw_kode_alternatif_tetap_unik_saat_skor_seri(): void
+    {
+        $period = $this->period();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        // Dua kandidat dengan skor sama berbagi peringkat 2.
+        $second = RankingResult::where(['period_id' => $period->id, 'rank' => 2])->firstOrFail();
+        RankingResult::where(['period_id' => $period->id, 'rank' => 3])->update(['rank' => 2, 'final_score' => $second->final_score]);
+        PromotionData::flush();
+
+        $csv = $this->actingAs($this->as('hrd@talentrank.test'))->get('/hrd/proses-saw/matriks')->assertOk()->streamedContent();
+        preg_match_all('/^(A\d+);/m', $csv, $m);
+        $this->assertNotEmpty($m[1]);
+        $this->assertSame(count($m[1]), count(array_unique($m[1])), 'Kode alternatif ganda: ' . implode(',', $m[1]));
+    }
+
+    public function test_jumlah_rekomendasi_diubah_membuat_ranking_usang_sampai_dihitung_ulang(): void
+    {
+        $period = $this->period();
+        $this->calculateAndDecideAll($period);
+
+        config(['app.recommended_count' => 5]);
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasErrors('period');
+
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        $this->assertSame(5, RankingResult::where('period_id', $period->id)->where('rank', '<=', 5)->whereNotNull('approval_status')->count());
+        PromotionData::flush();
+        $this->assertSame([], PromotionData::staleReasons());
+    }
+
+    public function test_periode_tidak_macet_bila_semua_penilaian_dibuka_kembali(): void
+    {
+        $period = $this->period();
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+
+        foreach (Assessment::where(['period_id' => $period->id, 'status' => Assessment::SUBMITTED])->get() as $a) {
+            $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/penilaian/{$a->id}/buka")->assertSessionHasNoErrors();
+        }
+        PromotionData::flush();
+        $this->assertNotEmpty(PromotionData::staleReasons());
+
+        // Hitung ulang tanpa penilaian tersisa: ranking lama dikosongkan, bukan galat yang membuat periode terkunci.
+        $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+        // Yang tersisa hanya keputusan direktur yang sudah final (tidak pernah dihapus).
+        $this->assertSame(0, RankingResult::where('period_id', $period->id)
+            ->where(fn ($q) => $q->whereNull('approval_status')->orWhereIn('approval_status', ['pending', 'revision']))->count());
+        PromotionData::flush();
+        $this->assertSame([], PromotionData::staleReasons());
+        $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/periode/{$period->id}/tutup")->assertSessionHasNoErrors();
+    }
+
+    public function test_ranking_periode_lalu_bisa_dilihat_lewat_pemilih_periode(): void
+    {
+        $closed = AssessmentPeriod::where('status', 'closed')->firstOrFail();
+        $current = $this->period();
+        $hrd = $this->as('hrd@talentrank.test');
+        $first = RankingResult::where(['period_id' => $closed->id, 'rank' => 1])->with('employee')->firstOrFail();
+
+        $this->actingAs($hrd)->get('/hrd/ranking')->assertOk()->assertSee('Ranking ' . $current->period_name)
+            ->assertSee('id="pilih-periode"', false);
+        $this->actingAs($hrd)->get("/hrd/ranking?periode={$closed->id}")->assertOk()
+            ->assertSee('Ranking ' . $closed->period_name)
+            ->assertSee("/hrd/ranking/{$first->employee_id}?periode={$closed->id}", false)
+            ->assertSee("/hrd/ranking/unduh?periode={$closed->id}", false);
+
+        $this->actingAs($hrd)->get("/hrd/ranking/{$first->employee_id}?periode={$closed->id}")->assertOk()->assertSee($first->employee->name);
+        $csv = $this->actingAs($hrd)->get("/hrd/ranking/unduh?periode={$closed->id}")->assertOk()->streamedContent();
+        $this->assertStringContainsString($first->employee->name, $csv);
+        $this->actingAs($hrd)->get("/hrd/ranking/laporan?periode={$closed->id}")->assertOk()->assertSee($closed->period_name);
+        $this->actingAs($this->as('direktur@talentrank.test'))->get("/direktur/ranking?periode={$closed->id}")->assertOk()->assertSee('Ranking ' . $closed->period_name);
+
+        // Periode tak dikenal kembali ke periode berjalan.
+        $this->actingAs($hrd)->get('/hrd/ranking?periode=99999')->assertOk()->assertSee('Ranking ' . $current->period_name);
     }
 }

@@ -81,4 +81,57 @@ class SawCalculatorTest extends TestCase
     {
         $this->assertSame([], (new SawCalculator)->calculate($this->criteria, []));
     }
+
+    public function test_skor_seri_dipecah_r_kriteria_bobot_terbesar_lalu_masa_kerja(): void
+    {
+        $criteria = [
+            ['code' => 'C1', 'weight' => 0.5, 'type' => 'benefit'],
+            ['code' => 'C2', 'weight' => 0.5, 'type' => 'benefit'],
+        ];
+        $result = (new SawCalculator)->calculate($criteria, [
+            'p' => ['C1' => 100, 'C2' => 50],  // V 0,75; r C1 = 1,0
+            'q' => ['C1' => 50, 'C2' => 100],  // V 0,75; r C1 = 0,5
+            'r' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 100
+            's' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 500
+            't' => ['C1' => 80, 'C2' => 80],   // V 0,80; masa kerja 500 (identik dengan s)
+        ], ['p' => 10, 'q' => 10, 'r' => 100, 's' => 500, 't' => 500]);
+
+        $this->assertSame(['s' => 1, 't' => 1, 'r' => 3, 'p' => 4, 'q' => 5], array_map(fn ($r) => $r['rank'], $result));
+    }
+
+    public function test_skor_seri_mendapat_peringkat_sama(): void
+    {
+        $result = (new SawCalculator)->calculate($this->criteria, [
+            'a' => ['C1' => 100, 'C2' => 2],
+            'b' => ['C1' => 80, 'C2' => 2],
+            'c' => ['C1' => 80, 'C2' => 2],
+            'd' => ['C1' => 50, 'C2' => 4],
+        ]);
+
+        $this->assertSame(['a' => 1, 'b' => 2, 'c' => 2, 'd' => 4], array_map(fn ($r) => $r['rank'], $result));
+    }
+
+    public function test_skor_dijumlah_utuh_lalu_dibulatkan_sekali(): void
+    {
+        $criteria = [
+            ['code' => 'C1', 'weight' => 0.5, 'type' => 'benefit'],
+            ['code' => 'C2', 'weight' => 0.5, 'type' => 'benefit'],
+        ];
+        $result = (new SawCalculator)->calculate($criteria, [
+            'a' => ['C1' => 24688, 'C2' => 24688],
+            'max' => ['C1' => 100000, 'C2' => 100000],
+        ]);
+
+        // r = 0,24688 → kontribusi 0,12344 per kriteria. Dibulatkan per kriteria dulu: 0,1234 + 0,1234 = 0,2468 (keliru);
+        // dijumlah utuh: 0,24688 → 0,2469 (sama dengan hitungan manual).
+        $this->assertSame(0.2469, $result['a']['score']);
+        $this->assertSame(0.1234, $result['a']['contributions']['C1']);
+    }
+
+    public function test_normalisasi_utuh_tidak_dibulatkan(): void
+    {
+        $r = (new SawCalculator)->normalizeMatrix([['code' => 'C1', 'type' => 'benefit']], ['a' => ['C1' => 1], 'b' => ['C1' => 3]]);
+
+        $this->assertSame(1 / 3, $r['a']['C1']);
+    }
 }

@@ -49,6 +49,16 @@ class RankingService
                 ->get();
 
             if ($assessments->isEmpty()) {
+                // Ranking lama yang belum diputuskan tidak berlaku lagi (penilaiannya dibuka kembali / karyawannya nonaktif):
+                // dibersihkan supaya periode tidak terkunci status "ranking usang" yang tak bisa dihitung ulang.
+                $stale = RankingResult::where('period_id', $period->id)
+                    ->where(fn ($q) => $q->whereNull('approval_status')->orWhereIn('approval_status', [RankingResult::PENDING, RankingResult::REVISION]));
+                if ($period->calculated_at && (clone $stale)->exists()) {
+                    $stale->delete();
+                    $period->forceFill(['calculated_at' => now()])->save();
+
+                    return 0;
+                }
                 throw ValidationException::withMessages(['saw' => __('Belum ada penilaian yang dikirim atasan. Ranking bisa dihitung setelah minimal satu penilaian masuk.')]);
             }
 
@@ -98,7 +108,9 @@ class RankingService
                 'type' => $types[$c->id] ?? $c->attribute_type,
             ])->all();
 
-            $results = $this->saw->calculate($input, $matrix);
+            // FR-SAW-06: masa kerja (hari, sampai akhir periode) sebagai pemecah seri kedua.
+            $tenure = $assessments->mapWithKeys(fn ($a) => [$a->employee_id => (float) $a->employee->join_date->diffInDays($period->end_date)])->all();
+            $results = $this->saw->calculate($input, $matrix, $tenure);
 
             // 3. Simpan normalisasi per detail (jejak perhitungan).
             $normalizedRows = [];
@@ -124,7 +136,7 @@ class RankingService
             $rankingRows = [];
             foreach ($results as $employeeId => $r) {
                 $old = $existing[$employeeId] ?? null;
-                $recommended = $r['rank'] <= PromotionData::RECOMMENDED_COUNT;
+                $recommended = $r['rank'] <= PromotionData::recommendedCount();
 
                 if ($old?->isDecided()) {
                     $status = $old->approval_status;

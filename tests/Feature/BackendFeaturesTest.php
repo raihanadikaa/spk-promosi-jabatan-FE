@@ -105,6 +105,30 @@ class BackendFeaturesTest extends TestCase
         $this->actingAs($this->as('hrd@talentrank.test'))->post('/hrd/monitor/ingatkan')->assertSessionHasErrors('monitor');
     }
 
+    /* ---------------- Notifikasi keputusan direktur (FR-APR-07) ---------------- */
+
+    public function test_keputusan_direktur_dikirim_ke_hrd_dan_atasan_langsung(): void
+    {
+        $period = $this->period();
+        $hrd = $this->as('hrd@talentrank.test');
+        $direktur = $this->as('direktur@talentrank.test');
+        $this->actingAs($hrd)->post('/hrd/proses-saw')->assertSessionHasNoErrors();
+
+        [$a, $b] = RankingResult::where('period_id', $period->id)->where('approval_status', 'pending')
+            ->with('employee.supervisor')->take(2)->get()->all();
+        $this->actingAs($direktur)->post("/direktur/ranking/{$a->employee_id}/keputusan", ['decision' => 'approve'])->assertSessionHasNoErrors();
+        $this->actingAs($direktur)->post("/direktur/ranking/{$b->employee_id}/keputusan", ['decision' => 'reject', 'note' => 'Belum memenuhi syarat kompetensi.'])->assertSessionHasNoErrors();
+
+        $types = $hrd->notifications()->where('type', \App\Notifications\DecisionMade::class)->get();
+        $this->assertCount(2, $types);
+        $this->assertTrue($types->contains(fn ($n) => str_contains($n->data['body'], 'menolak') && str_contains($n->data['body'], 'kompetensi')));
+
+        $supervisor = $a->employee->supervisor;
+        $this->assertNotNull($supervisor, 'Data demo: kandidat punya atasan langsung');
+        $this->assertGreaterThanOrEqual(1, $supervisor->notifications()->where('type', \App\Notifications\DecisionMade::class)->count());
+        $this->assertStringStartsWith('/atasan/ranking', $supervisor->notifications()->where('type', \App\Notifications\DecisionMade::class)->first()->data['url']);
+    }
+
     /* ---------------- Review ulang direktur ---------------- */
 
     public function test_direktur_minta_review_ulang_lalu_hitung_ulang_mengembalikan_ke_menunggu(): void
@@ -224,7 +248,11 @@ class BackendFeaturesTest extends TestCase
         $before = Employee::count();
         $csv = fn (string $body) => \Illuminate\Http\UploadedFile::fake()->createWithContent('karyawan.csv', "nama;nik;departemen;jabatan;tanggal_bergabung;email_atasan\n" . $body);
 
-        $this->actingAs($hrd)->get('/hrd/karyawan/templat')->assertOk();
+        $template = $this->actingAs($hrd)->get('/hrd/karyawan/templat')->assertOk()->streamedContent();
+        $lines = array_map(fn ($l) => str_getcsv($l, ';'), array_filter(explode("\n", trim(str_replace("\xEF\xBB\xBF", '', $template)))));
+        $this->assertSame(\App\Services\EmployeeImportService::HEADER, $lines[0]);
+        $this->assertCount(count(\App\Services\EmployeeImportService::HEADER), $lines[1], 'Baris contoh lengkap');
+        $this->assertContains($lines[1][3], \App\Models\Position::pluck('position_name')->all(), 'Contoh jabatan berupa nama jabatan');
 
         // Satu baris salah → tidak ada yang disimpan.
         $this->actingAs($hrd)->post('/hrd/karyawan/impor', ['file' => $csv("Budi Baru;3299000001;{$dept};{$pos};2023-02-01;\nSalah Dept;3299000002;Tidak Ada;{$pos};2023-02-01;\n")])

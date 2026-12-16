@@ -108,9 +108,22 @@ class PerformanceTest extends TestCase
         $this->assertSame($approvedAt, $fresh->getRawOriginal('approved_at'));
         $this->assertNotNull($fresh->approval_note);
 
-        // Peringkat tetap berurutan 1..n tanpa lompatan atau ganda.
-        $ranks = \App\Models\RankingResult::where('period_id', $period->id)->orderBy('rank')->pluck('rank')->all();
-        $this->assertSame(range(1, count($ranks)), $ranks);
+        // FR-SAW-06: skor tidak pernah naik seiring peringkat; peringkat = posisi urut, kecuali berbagi peringkat
+        // dengan baris sebelumnya (hanya boleh bila skornya sama, setelah pemecah seri pun tetap seri).
+        $rows = \App\Models\RankingResult::where('period_id', $period->id)->orderBy('rank')->orderByDesc('final_score')->get(['rank', 'final_score']);
+        foreach ($rows as $i => $row) {
+            if ($i === 0) {
+                $this->assertSame(1, $row->rank);
+                continue;
+            }
+            $prev = $rows[$i - 1];
+            $this->assertLessThanOrEqual((float) $prev->final_score, (float) $row->final_score, "Skor baris ke-{$i}");
+            if ($row->rank === $prev->rank) {
+                $this->assertSame((float) $prev->final_score, (float) $row->final_score, "Peringkat sama tapi skor beda di baris ke-{$i}");
+            } else {
+                $this->assertSame($i + 1, $row->rank, "Peringkat baris ke-{$i}");
+            }
+        }
         // Masa kerja (kriteria otomatis) tersimpan untuk tiap penilaian.
         $this->assertSame(0, Assessment::where('period_id', $period->id)->where('status', 'submitted')
             ->whereDoesntHave('details', fn ($q) => $q->where('criteria_id', Criterion::where('code', 'C1')->value('id')))->count());

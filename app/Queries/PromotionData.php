@@ -29,7 +29,14 @@ use Illuminate\Support\Facades\DB;
 class PromotionData
 {
     /** Jumlah kandidat teratas yang direkomendasikan untuk promosi. */
+    /** Bawaan jumlah peringkat teratas yang direkomendasikan; nilai efektif dari config('app.recommended_count'). */
     public const RECOMMENDED_COUNT = 3;
+
+    /** Jumlah peringkat teratas yang direkomendasikan (diatur lewat TALENTRANK_RECOMMENDED_COUNT di .env). */
+    public static function recommendedCount(): int
+    {
+        return max(1, (int) config('app.recommended_count', self::RECOMMENDED_COUNT));
+    }
 
     public const PER_PAGE = 15;
 
@@ -420,6 +427,27 @@ class PromotionData
     }
 
     /**
+     * FR-RNK-06: statistik ringkas ranking satu periode: jumlah kandidat, ambang rekomendasi (skor terendah
+     * di antara yang direkomendasikan saat ranking dihitung), dan rata-rata skor akhir.
+     *
+     * @return array{count: int, threshold: ?float, average: ?float}
+     */
+    public static function rankingStats(array $period): array
+    {
+        return self::memo("ranking.stats.{$period['id']}", function () use ($period) {
+            $row = RankingResult::where('period_id', $period['id'])
+                ->selectRaw('COUNT(*) AS total, AVG(final_score) AS average, MIN(CASE WHEN is_recommended = 1 THEN final_score END) AS threshold')
+                ->first();
+
+            return [
+                'count' => (int) $row->total,
+                'threshold' => $row->threshold !== null ? (float) $row->threshold : null,
+                'average' => $row->average !== null ? round((float) $row->average, 4) : null,
+            ];
+        });
+    }
+
+    /**
      * Ubah hasil ranking menjadi baris lengkap: identitas, nilai mentah, normalisasi, kontribusi, keputusan,
      * dan skor periode lalu. Jumlah query tetap (tidak tergantung jumlah baris).
      *
@@ -609,23 +637,69 @@ class PromotionData
             return [];
         }
 
-        return self::memo("stale.{$period['id']}", function () use ($period) {
-            $calculatedAt = $period['calculated_at_raw'];
-            $submitted = Assessment::where('period_id', $period['id'])->where('status', Assessment::SUBMITTED);
-            if (! $calculatedAt) {
-                return (clone $submitted)->exists() ? ['Ranking periode ini belum pernah dihitung.'] : [];
-            }
+        return self::memo("stale.{$period['id']}", fn () => self::computeStaleReasons($period));
+    }
 
-            $reasons = [];
-            $new = (clone $submitted)->where('submitted_at', '>', $calculatedAt)->count();
-            if ($new > 0) {
-                $reasons[] = "$new penilaian baru masuk setelah perhitungan terakhir.";
-            }
-            if (CriteriaWeight::where('period_id', $period['id'])->where('updated_at', '>', $calculatedAt)->exists()) {
-                $reasons[] = 'Bobot atau jenis kriteria diubah setelah perhitungan terakhir.';
-            }
+    /**
+     * Sama seperti staleReasons(), tapi selalu dibaca langsung dari database (tanpa memo per-request).
+     * Dipakai sebagai penjaga sebelum menutup periode atau memutuskan rekomendasi.
+     */
+    public static function freshStaleReasons(AssessmentPeriod $period): array
+    {
+        return $period->isOngoing() ? self::computeStaleReasons(self::periodArray($period)) : [];
+    }
 
-            return $reasons;
-        });
+    private static function computeStaleReasons(array $period): array
+    {
+        $calculatedAt = $period['calculated_at_raw'];
+        $submitted = Assessment::where('period_id', $period['id'])->where('status', Assessment::SUBMITTED);
+        if (! $calculatedAt) {
+            return (clone $submitted)->exists() ? [__('Ranking periode ini belum pernah dihitung.')] : [];
+        }
+
+        $reasons = [];
+        // Baru = dikirim setelah perhitungan, ATAU belum punya baris ranking sama sekali. Yang kedua pasti
+        // (tidak bergantung jam): penilaian yang masuk di detik yang sama dengan perhitungan tetap terdeteksi.
+        $new = (clone $submitted)
+            ->whereHas('employee', fn ($q) => $q->where('is_active', true))
+            ->where(fn ($q) => $q->where('submitted_at', '>', $calculatedAt)
+                ->orWhereNotExists(fn ($r) => $r->select(DB::raw(1))->from('ranking_results')
+                    ->whereColumn('ranking_results.employee_id', 'assessments.employee_id')
+                    ->whereColumn('ranking_results.period_id', 'assessments.period_id')))
+            ->count();
+        if ($new > 0) {
+            $reasons[] = __(':count penilaian baru masuk setelah perhitungan terakhir.', ['count' => $new]);
+        }
+        if (CriteriaWeight::where('period_id', $period['id'])->where('updated_at', '>', $calculatedAt)->exists()) {
+            $reasons[] = __('Bobot atau jenis kriteria diubah setelah perhitungan terakhir.');
+        }
+
+        // Kandidat yang masih ada di ranking (belum diputuskan direktur) padahal penilaiannya sudah dibuka kembali
+        // atau karyawannya dinonaktifkan: ranking memakai data yang sudah tidak berlaku.
+        $undecided = RankingResult::where('ranking_results.period_id', $period['id'])
+            ->where(fn ($q) => $q->whereNull('approval_status')->orWhereIn('approval_status', [RankingResult::PENDING, RankingResult::REVISION]));
+        $reopened = (clone $undecided)
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('assessments')
+                ->whereColumn('assessments.employee_id', 'ranking_results.employee_id')
+                ->whereColumn('assessments.period_id', 'ranking_results.period_id')
+                ->where('assessments.status', Assessment::SUBMITTED))
+            ->count();
+        if ($reopened > 0) {
+            $reasons[] = __(':count penilaian dibuka kembali setelah perhitungan terakhir dan belum dikirim ulang.', ['count' => $reopened]);
+        }
+        $top = self::recommendedCount();
+        $drift = (clone $undecided)
+            ->where(fn ($q) => $q->where(fn ($w) => $w->where('rank', '<=', $top)->where('is_recommended', false))
+                ->orWhere(fn ($w) => $w->where('rank', '>', $top)->where('is_recommended', true)))
+            ->exists();
+        if ($drift) {
+            $reasons[] = __('Jumlah kandidat yang direkomendasikan diubah menjadi :count setelah perhitungan terakhir.', ['count' => $top]);
+        }
+        $inactive = (clone $undecided)->whereHas('employee', fn ($q) => $q->where('is_active', false))->count();
+        if ($inactive > 0) {
+            $reasons[] = __(':count karyawan di ranking sudah dinonaktifkan.', ['count' => $inactive]);
+        }
+
+        return $reasons;
     }
 }

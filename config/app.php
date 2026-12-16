@@ -16,6 +16,13 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+    | Jumlah peringkat teratas SAW yang otomatis direkomendasikan untuk promosi
+    | (kandidat dengan skor seri di batas ikut direkomendasikan).
+    */
+
+    'recommended_count' => (int) env('TALENTRANK_RECOMMENDED_COUNT', 3),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

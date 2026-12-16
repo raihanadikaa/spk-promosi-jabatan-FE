@@ -4,7 +4,7 @@
     use App\Support\Format;
     use Illuminate\Support\Js;
 
-    $top = PromotionData::RECOMMENDED_COUNT;
+    $top = PromotionData::recommendedCount();
     $r = $result;
     $name = fn ($id) => $r['names'][$id] ?? 'Karyawan #' . $id;
     $pct = fn ($v) => rtrim(rtrim(number_format((float) $v, 1, ',', '.'), '0'), ',') . '%';
@@ -104,7 +104,7 @@
                 <ol class="space-y-3">
                     @foreach ($r['baseline_top'] as $i => $id)
                         <li class="flex items-center gap-3">
-                            <x-rank :value="$i + 1" />
+                            <x-rank :value="$r['baseline_ranks'][$id] ?? $i + 1" />
                             <a href="{{ route($detailRoute, $id) }}" class="min-w-0 truncate font-semibold hover:text-brand hover:underline">{{ $name($id) }}</a>
                         </li>
                     @endforeach

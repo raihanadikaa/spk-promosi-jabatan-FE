@@ -39,6 +39,11 @@
 
             {{-- Jejak perhitungan: mentah → normalisasi → × bobot → kontribusi --}}
             <x-panel title="Rincian perhitungan" description="Setiap angka di bawah bisa dicek ulang dengan rumus SAW." flush>
+                @if (empty($row['normalized']))
+                    {{-- Periode lama yang hanya menyimpan skor akhir (tanpa jejak nilai per kriteria). --}}
+                    <x-empty-state icon="clipboard" title="Rincian tidak tersedia"
+                                   body="Periode ini hanya menyimpan skor akhir, tanpa jejak nilai per kriteria." />
+                @else
                 <div class="overflow-x-auto">
                     <table class="data-table min-w-[640px]">
                         <thead>
@@ -72,10 +77,10 @@
                                         @else
                                             {{ Format::number($x, $code === 'C1' ? 1 : 0) }} ÷ {{ Format::number($bound, $code === 'C1' ? 1 : 0) }}
                                         @endif
-                                        = <span class="font-semibold text-ink">{{ Format::score($row['normalized'][$code]) }}</span>
+                                        = <span class="font-semibold text-ink">{{ Format::score($row['normalized'][$code] ?? 0) }}</span>
                                     </td>
                                     <td class="num text-right">× {{ $c['weight'] }}%</td>
-                                    <td class="num text-right font-semibold">{{ Format::score($row['contributions'][$code]) }}</td>
+                                    <td class="num text-right font-semibold">{{ Format::score($row['contributions'][$code] ?? 0) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -87,6 +92,7 @@
                         </tfoot>
                     </table>
                 </div>
+                @endif
             </x-panel>
         </div>
 
@@ -94,7 +100,7 @@
         <div class="min-w-0 space-y-6">
             <x-panel title="Status rekomendasi">
                 @if (! $row['recommended'])
-                    <p class="text-ink-muted">Tidak masuk {{ \App\Queries\PromotionData::RECOMMENDED_COUNT }} besar, sehingga tidak diajukan untuk promosi periode ini.</p>
+                    <p class="text-ink-muted">Tidak masuk {{ \App\Queries\PromotionData::recommendedCount() }} besar, sehingga tidak diajukan untuk promosi periode ini.</p>
                 @elseif ($row['approval_status'] === 'revision')
                     <x-status value="revision" />
                     <p class="mt-3 text-ink">{{ $row['approval_note'] }}</p>

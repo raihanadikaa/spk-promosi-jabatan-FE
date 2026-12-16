@@ -6,6 +6,7 @@ use App\Models\AssessmentPeriod;
 use App\Models\CriteriaWeight;
 use App\Models\Criterion;
 use App\Models\RankingResult;
+use App\Queries\PromotionData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -87,11 +88,20 @@ class PeriodService
     public function activate(AssessmentPeriod $period): void
     {
         DB::transaction(function () use ($period) {
+            // Dibaca ulang dengan kunci: dua klik "Mulai" bersamaan tidak boleh sama-sama lolos.
+            $period = AssessmentPeriod::whereKey($period->id)->lockForUpdate()->firstOrFail();
             if ($period->status !== AssessmentPeriod::DRAFT) {
                 throw ValidationException::withMessages(['period' => __('Hanya periode berstatus draft yang bisa dimulai.')]);
             }
             if (AssessmentPeriod::ongoing()->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['period' => __('Masih ada periode yang berlangsung. Tutup periode itu dulu.')]);
+            }
+            // FR-PRD-04 / BR-03: periode hanya bisa dimulai bila setiap kriteria punya bobot dan totalnya tepat 100%
+            // (mis. setelah kriteria ditambah/dihapus, bobot periode draft perlu diatur ulang dulu).
+            $weights = $period->weights()->pluck('weight_value', 'criteria_id');
+            $total = (int) $weights->sum();
+            if ($total !== 100 || $weights->count() !== Criterion::count()) {
+                throw ValidationException::withMessages(['period' => __('Total bobot kriteria periode ini masih :total%. Atur bobot sampai tepat 100% sebelum periode dimulai.', ['total' => $total])]);
             }
 
             $period->update(['status' => AssessmentPeriod::ONGOING]);
@@ -108,6 +118,9 @@ class PeriodService
             }
             if (! $period->calculated_at) {
                 throw ValidationException::withMessages(['period' => __('Ranking belum dihitung. Hitung ranking dulu sebelum menutup periode.')]);
+            }
+            if ($stale = PromotionData::freshStaleReasons($period)) {
+                throw ValidationException::withMessages(['period' => __('Ranking belum sesuai data terbaru. Hitung ulang ranking dulu sebelum menutup periode.') . ' ' . implode(' ', $stale)]);
             }
 
             $undecided = RankingResult::where('period_id', $period->id)

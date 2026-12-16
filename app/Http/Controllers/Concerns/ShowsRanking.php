@@ -17,6 +17,31 @@ trait ShowsRanking
         return view('shared.no-period');
     }
 
+    /**
+     * FR-PRD-07: periode yang dilihat. Bawaannya periode berjalan; ?periode={id} membuka ranking periode lain
+     * (berjalan atau sudah ditutup; periode draft belum punya ranking).
+     */
+    protected function selectedPeriod(): ?array
+    {
+        $id = request()->integer('periode');
+        $period = $id ? (PromotionData::periods()[$id] ?? null) : null;
+
+        return $period && $period['status'] !== \App\Models\AssessmentPeriod::DRAFT ? $period : PromotionData::currentPeriod();
+    }
+
+    /** Parameter periode yang dibawa ke tautan lain (kosong bila yang dilihat periode berjalan). */
+    protected function periodQuery(array $period): array
+    {
+        return $period['id'] === PromotionData::currentPeriod()['id'] ? [] : ['periode' => $period['id']];
+    }
+
+    /** Pilihan periode untuk pemilih: semua periode yang sudah dimulai, terbaru dulu. */
+    protected function periodOptions(): array
+    {
+        return collect(PromotionData::periods())->reject(fn ($p) => $p['status'] === \App\Models\AssessmentPeriod::DRAFT)
+            ->map(fn ($p) => $p['name'])->all();
+    }
+
     /** Validasi parameter pencarian/filter ranking dari query string. */
     protected function rankingFilters(Request $request): array
     {
@@ -31,7 +56,7 @@ trait ShowsRanking
 
     protected function rankingView(Request $request, ?string $detailRoute, string $scope, ?array $employeeIds = null, ?string $exportRoute = null): View
     {
-        $period = PromotionData::currentPeriod();
+        $period = $this->selectedPeriod();
         if (! $period) {
             return $this->noPeriodView();
         }
@@ -44,20 +69,28 @@ trait ShowsRanking
         return view('shared.ranking', [
             'ranking' => PromotionData::rankingPage($period, $filters),
             'hasAny' => PromotionData::rankingCount($period) > 0,
+            // Statistik seluruh karyawan; tidak ditampilkan di ranking tim atasan (hanya bawahannya).
+            'stats' => $scope === 'team' ? null : PromotionData::rankingStats($period),
             'filters' => $filters,
             'departments' => PromotionData::departments(),
             'period' => $period,
             'detailRoute' => $detailRoute,
             'exportRoute' => $exportRoute,
             'scope' => $scope,
-            'stale' => PromotionData::staleReasons($period),
+            // Peringatan "ranking usang" hanya relevan untuk periode yang masih berjalan.
+            'stale' => PromotionData::isOpen($period) ? PromotionData::staleReasons($period) : [],
+            'periodQuery' => $this->periodQuery($period),
+            'periodOptions' => $this->periodOptions(),
         ]);
     }
 
     protected function candidateView(int $employeeId, array $back, bool $canDecide): View
     {
-        $period = PromotionData::currentPeriod() ?? abort(404);
+        $period = $this->selectedPeriod() ?? abort(404);
         $row = PromotionData::rankingRow($period, $employeeId) ?? abort(404);
+        if ($query = $this->periodQuery($period)) {
+            $back['url'] .= (str_contains($back['url'], '?') ? '&' : '?') . http_build_query($query);
+        }
 
         return view('shared.candidate', [
             'row' => $row,
@@ -74,7 +107,7 @@ trait ShowsRanking
     /** Laporan ranking lengkap siap cetak (disimpan sebagai PDF lewat dialog cetak browser). */
     protected function reportView(string $backRoute): View
     {
-        $period = PromotionData::currentPeriod() ?? abort(404);
+        $period = $this->selectedPeriod() ?? abort(404);
         // Cakupan cetak: semua peserta (bawaan) atau hanya kandidat yang direkomendasikan —
         // dengan ribuan karyawan, laporan "semua" bisa ratusan halaman.
         $scope = request()->query('cakupan') === 'rekomendasi' ? 'rekomendasi' : 'semua';
@@ -85,14 +118,15 @@ trait ShowsRanking
             'rows' => PromotionData::ranking($period, $scope === 'rekomendasi' ? ['status' => 'recommended'] : []),
             'total' => PromotionData::rankingCount($period),
             'scope' => $scope,
-            'back' => route($backRoute),
+            'back' => route($backRoute, $this->periodQuery($period)),
+            'periodQuery' => $this->periodQuery($period),
         ]);
     }
 
     /** CSV seluruh ranking; dibaca per 200 baris supaya memori tetap kecil walau datanya banyak. */
     protected function exportCsv(): StreamedResponse
     {
-        $period = PromotionData::currentPeriod() ?? abort(404);
+        $period = $this->selectedPeriod() ?? abort(404);
         $criteria = PromotionData::criteria($period['id']);
         $filename = 'ranking-' . str($period['name'])->slug() . '.csv';
         $safe = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : (string) $v; // cegah formula injection di Excel

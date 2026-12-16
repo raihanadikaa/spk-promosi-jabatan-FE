@@ -27,7 +27,7 @@
     <x-panel flush>
         @if ($rows->isEmpty())
             <x-empty-state icon="trophy" title="Belum ada kandidat"
-                           body="Kandidat muncul setelah HRD menghitung ranking. {{ \App\Queries\PromotionData::RECOMMENDED_COUNT }} peringkat teratas otomatis direkomendasikan." />
+                           body="Kandidat muncul setelah HRD menghitung ranking. {{ \App\Queries\PromotionData::recommendedCount() }} peringkat teratas otomatis direkomendasikan." />
         @else
             {{-- HP: kartu, supaya status dan tombol tinjau langsung terlihat. --}}
             <ul class="divide-y divide-line sm:hidden">
@@ -35,7 +35,7 @@
                     @php $pending = $row['approval_status'] === 'pending' && $open; @endphp
                     <li class="px-4 py-3.5">
                         <div class="flex items-start gap-3">
-                            <x-rank :value="$row['rank']" />
+                            <x-rank :value="$row['rank']" :recommended="$row['recommended'] ?? null" />
                             <div class="min-w-0 flex-1">
                                 <p class="truncate font-semibold">{{ $row['name'] }}</p>
                                 <p class="text-sm text-ink-muted">{{ $row['position'] }} → {{ $row['proposed_position'] ?? '–' }}</p>

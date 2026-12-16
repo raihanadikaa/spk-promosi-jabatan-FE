@@ -7,11 +7,25 @@
 <x-app-layout :title="$isTeam ? 'Ranking tim' : 'Ranking ' . $period['name']"
               :subtitle="$isTeam
                   ? 'Posisi bawahan Anda di ranking seluruh karyawan. Angka peringkat sama dengan yang dilihat HRD dan direktur.'
-                  : 'Diurutkan dari skor akhir SAW. ' . \App\Queries\PromotionData::RECOMMENDED_COUNT . ' teratas direkomendasikan untuk promosi.'">
-    @if ($exportRoute && $hasAny)
+                  : 'Diurutkan dari skor akhir SAW. ' . \App\Queries\PromotionData::recommendedCount() . ' teratas direkomendasikan untuk promosi.'">
+    @if (($exportRoute && $hasAny) || count($periodOptions) > 1)
         <x-slot:actions>
-            <x-btn variant="secondary" icon="download" :href="route($exportRoute)">Unduh CSV</x-btn>
-            <x-btn variant="secondary" icon="clipboard" :href="route(str_replace('.export', '.report', $exportRoute))">Laporan PDF</x-btn>
+            @if (count($periodOptions) > 1)
+                {{-- FR-PRD-07: lihat ranking periode sebelumnya. --}}
+                <form method="GET" x-data>
+                    <label for="pilih-periode" class="sr-only">Periode</label>
+                    <select id="pilih-periode" name="periode" class="field-input w-auto pr-9" x-on:change="$el.form.requestSubmit()">
+                        @foreach ($periodOptions as $id => $name)
+                            <option value="{{ $id }}" @selected($id === $period['id'])>{{ $name }}</option>
+                        @endforeach
+                    </select>
+                    <noscript><x-btn type="submit" variant="secondary">Lihat</x-btn></noscript>
+                </form>
+            @endif
+            @if ($exportRoute && $hasAny)
+                <x-btn variant="secondary" icon="download" :href="route($exportRoute, $periodQuery)">Unduh CSV</x-btn>
+                <x-btn variant="secondary" icon="clipboard" :href="route(str_replace('.export', '.report', $exportRoute), $periodQuery)">Laporan PDF</x-btn>
+            @endif
         </x-slot:actions>
     @endif
 
@@ -23,7 +37,16 @@
                            body="Ranking muncul setelah penilaian dikirim dan HRD menghitung skor periode ini." />
         </x-panel>
     @else
-        <x-filter-bar placeholder="Cari nama atau NIK" :search="$filters['q']" :total="$ranking->total()"
+        @if ($stats)
+            {{-- FR-RNK-06: statistik ringkas seluruh kandidat periode ini. --}}
+            <x-stat-strip class="mb-6" :items="[
+                ['label' => __('Kandidat diranking'), 'value' => Format::number($stats['count']), 'hint' => __('karyawan')],
+                ['label' => __('Ambang rekomendasi'), 'value' => Format::score($stats['threshold']),
+                 'hint' => $stats['threshold'] !== null ? __('skor terendah yang direkomendasikan') : __('belum ada yang direkomendasikan')],
+                ['label' => __('Rata-rata skor'), 'value' => Format::score($stats['average'])],
+            ]" />
+        @endif
+        <x-filter-bar placeholder="Cari nama atau NIK" :search="$filters['q']" :total="$ranking->total()" :hidden="$periodQuery"
                       :filters="array_values(array_filter([
                           $isTeam ? null : ['name' => 'department', 'label' => 'Departemen', 'options' => $departments, 'value' => $filters['department_id']],
                           ['name' => 'status', 'label' => 'Status', 'value' => $filters['status'], 'options' => [
@@ -52,10 +75,10 @@
                             @foreach ($ranking as $row)
                                 @php $delta = $row['previous_score'] !== null ? $row['score'] - $row['previous_score'] : null; @endphp
                                 <tr @class(['bg-brand-soft/40' => $row['recommended']])>
-                                    <td><x-rank :value="$row['rank']" /></td>
+                                    <td><x-rank :value="$row['rank']" :recommended="$row['recommended'] ?? null" /></td>
                                     <td>
                                         @if ($detailRoute)
-                                            <a href="{{ route($detailRoute, $row['id']) }}" class="font-semibold text-ink hover:text-brand hover:underline">{{ $row['name'] }}</a>
+                                            <a href="{{ route($detailRoute, [$row['id']] + $periodQuery) }}" class="font-semibold text-ink hover:text-brand hover:underline">{{ $row['name'] }}</a>
                                         @else
                                             <span class="font-semibold">{{ $row['name'] }}</span>
                                         @endif

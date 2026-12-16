@@ -7,6 +7,7 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -35,5 +36,8 @@ class AppServiceProvider extends ServiceProvider
 
         // MySQL/MariaDB lama (utf8mb4) membatasi panjang index; perbaikan Rangga (ffa6ac4) yang sempat terhapus.
         Schema::defaultStringLength(191);
+
+        // NFR-SEC-02: password minimal 8 karakter berisi huruf dan angka, berlaku juga untuk reset password.
+        Password::defaults(fn () => Password::min(8)->letters()->numbers());
     }
 }
