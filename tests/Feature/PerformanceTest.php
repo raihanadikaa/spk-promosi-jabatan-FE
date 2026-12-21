@@ -153,7 +153,7 @@ class PerformanceTest extends TestCase
         $period = AssessmentPeriod::where('status', 'ongoing')->first();
         $criteria = Criterion::all()->keyBy('code');
         $supervisor = User::where('email', 'atasan@talentrank.test')->value('id');
-        $template = Employee::where('name', 'Ahmad Fauzi')->first();
+        $template = Employee::where('name', 'Arif Nugroho')->first();
 
         foreach (range(1, $n) as $i) {
             $e = Employee::create([
