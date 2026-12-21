@@ -140,17 +140,17 @@ class PromotionWorkflowTest extends TestCase
 
     public function test_penilaian_terkirim_terkunci_sampai_dibuka_hrd(): void
     {
-        $ahmad = $this->employee('Ahmad Fauzi');
+        $arif = $this->employee('Arif Nugroho');
         $atasan = $this->as('atasan@talentrank.test');
         $scores = ['C2' => 50, 'C3' => 50, 'C4' => 1, 'C5' => 1];
 
-        $this->actingAs($atasan)->put("/atasan/penilaian/{$ahmad->id}", ['action' => 'draft', 'scores' => $scores])
+        $this->actingAs($atasan)->put("/atasan/penilaian/{$arif->id}", ['action' => 'draft', 'scores' => $scores])
             ->assertSessionHasErrors('employee');
 
-        $assessment = Assessment::where('employee_id', $ahmad->id)->first();
+        $assessment = Assessment::where('employee_id', $arif->id)->first();
         $this->actingAs($this->as('hrd@talentrank.test'))->post("/hrd/penilaian/{$assessment->id}/buka")->assertSessionHasNoErrors();
 
-        $this->actingAs($atasan)->put("/atasan/penilaian/{$ahmad->id}", ['action' => 'draft', 'scores' => $scores])
+        $this->actingAs($atasan)->put("/atasan/penilaian/{$arif->id}", ['action' => 'draft', 'scores' => $scores])
             ->assertSessionHasNoErrors();
         $this->assertSame('draft', $assessment->fresh()->status);
     }

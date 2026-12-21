@@ -114,6 +114,6 @@ class AccountSecurityTest extends TestCase
 
         $this->assertStringContainsString('Skor akhir', $html);
         $this->assertStringNotContainsString('Siti Rahmawati', $html);
-        $this->assertStringNotContainsString('Ahmad Fauzi', $html);
+        $this->assertStringNotContainsString('Arif Nugroho', $html);
     }
 }

@@ -40,7 +40,7 @@ class PromotionDemoSeeder extends Seeder
 
         // [nama, NIK, departemen, jabatan, tgl bergabung, status, [C2, C3, C4, C5] | null, waktu kirim]
         $people = [
-            ['Ahmad Fauzi', '3201170301', 'Operasional', 'Staf Senior', '2017-03-01', 'submitted', [92, 88, 2, 5], '2026-10-20 09:12'],
+            ['Arif Nugroho', '3201170301', 'Operasional', 'Staf Senior', '2017-03-01', 'submitted', [92, 88, 2, 5], '2026-10-20 09:12'],
             ['Rian Pratama', '3201200817', 'Operasional', 'Staf', '2020-08-17', 'submitted', [85, 80, 4, 3], '2026-10-20 09:40'],
             ['Siti Rahmawati', '3201160111', 'Keuangan', 'Staf Senior', '2016-01-11', 'submitted', [88, 90, 1, 4], '2026-10-18 14:05'],
             ['Dewi Lestari', '3201190502', 'Pemasaran', 'Staf', '2019-05-02', 'submitted', [90, 78, 3, 2], '2026-10-21 10:30'],
@@ -102,7 +102,7 @@ class PromotionDemoSeeder extends Seeder
         }
 
         // Skor akhir periode lalu (tanpa jejak lengkap), untuk perbandingan "vs semester lalu".
-        $previousScores = ['Siti Rahmawati' => 0.8932, 'Ahmad Fauzi' => 0.8710, 'Bagas Saputra' => 0.8604, 'Lina Marlina' => 0.8275,
+        $previousScores = ['Siti Rahmawati' => 0.8932, 'Arif Nugroho' => 0.8710, 'Bagas Saputra' => 0.8604, 'Lina Marlina' => 0.8275,
             'Dewi Lestari' => 0.8120, 'Hendra Wijaya' => 0.8013, 'Rian Pratama' => 0.7905, 'Putri Ayu Lestari' => 0.7740, 'Intan Permata' => 0.7552];
         $rank = 0;
         foreach ($previousScores as $name => $score) {
